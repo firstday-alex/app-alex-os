@@ -517,9 +517,13 @@ export async function collectClickUp({ config, token, store, logger, fetchImpl, 
   const inSprint = new Set(sprintTasks.map((t) => String(t.id)));
   const rawTasks = [...sprintTasks, ...lastSprint.filter((t) => !inSprint.has(String(t.id)))];
 
-  const tasks = rawTasks.map((task) =>
-    normalizeTask(task, { fieldMap, statusMap: config.clickup.statusMap, logger }),
-  );
+  // Ready to Start rides along on sprint tickets too, for the test launch queue on Live
+  // tests ("Test is Launch Ready" can sit on either list).
+  const readyFieldId = config.clickup.customFields?.readyToStart?.id ?? null;
+  const tasks = rawTasks.map((task) => ({
+    ...normalizeTask(task, { fieldMap, statusMap: config.clickup.statusMap, logger }),
+    readyToStart: dropdownOn(task, readyFieldId),
+  }));
 
   const { comments, fetched } = await fetchCommentsForChanged({
     config,

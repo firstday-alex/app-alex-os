@@ -118,6 +118,62 @@ export function describeVariation(variation) {
   };
 }
 
+/** A URL or path as its path alone, lower case, no trailing slash: "/products/kids-enrichment-vitamin". */
+export function pathOf(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  let path = raw;
+  try {
+    path = new URL(raw, "https://x.invalid").pathname;
+  } catch {
+    path = raw.split(/[?#]/)[0];
+  }
+  path = path.toLowerCase().replace(/\/+$/, "");
+  return path || "/";
+}
+
+/**
+ * Where a test runs (Alex, 2026-12-03: "what tests are live at a glance across what
+ * pages"). From the page targeting rules, then a split test's origin URLs, then what the
+ * test type implies. Returns { scope, pages: [{ path, match }] } where scope is
+ * "pages" (targeted at the listed pages), "checkout" (a shipping or checkout test, which
+ * every order passes through) or "sitewide" (no page rule: every page).
+ */
+export function testPages(detail) {
+  if (!detail) return { scope: "sitewide", pages: [], device: null, sends: [] };
+  const pages = [];
+  const add = (value, match) => {
+    const path = pathOf(value);
+    if (path && !pages.some((p) => p.path === path)) pages.push({ path, match: match ?? "equals" });
+  };
+  for (const rule of detail.experiencePageTargeting ?? []) {
+    for (const e of rule.expression ?? []) {
+      const q = e.query ?? e;
+      if (q?.value && /url/i.test(String(q.type ?? rule.filterType ?? "url"))) add(q.value, q.filter);
+    }
+  }
+  // A split test's variant sends traffic to another page: that page is in use too, though
+  // the test is not targeted at it.
+  const sends = [];
+  for (const v of detail.variations ?? []) {
+    for (const r of v.redirects ?? []) {
+      if (r.originUrl) add(r.originUrl, "equals");
+      const to = pathOf(r.destinationUrl);
+      if (to && !sends.includes(to)) sends.push(to);
+    }
+  }
+  // A device rule in the audience: "mobile" or "desktop" only, else null (every device).
+  const deviceRule = (detail.audience?.filters ?? [])
+    .flatMap((f) => f.expression ?? [])
+    .map((e) => e.query ?? e)
+    .find((q) => /device/i.test(String(q?.type ?? q?.key ?? "")) && q?.value);
+  const device = deviceRule ? String(deviceRule.value).toLowerCase() : null;
+  if (pages.length) return { scope: "pages", pages, device, sends };
+  const types = detail.testTypes ?? {};
+  if (types.hasTestShipping || types.hasTestCheckoutBlocks || types.hasTestPostPurchase) return { scope: "checkout", pages: [], device, sends };
+  return { scope: "sitewide", pages: [], device, sends };
+}
+
 /**
  * The whole picture: type, human description, per-variation mechanics, preview link.
  *
@@ -139,6 +195,7 @@ export function describeExperience(detail) {
     types: testTypeLabels(detail.testTypes),
     previewPath: detail.previewPath ?? null,
     audience: detail.audience?.filters?.length ? "targeted" : "all visitors",
+    where: testPages(detail),
     control,
     variants,
     // One line for a collapsed row: what the variant does that the control does not.

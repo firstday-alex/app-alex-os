@@ -53,10 +53,22 @@
   "p1LossMetrics": {
     "_decided": "Alex, 2026-11-09: a test flag is a P1 only while a variant is losing significantly (a Strong loss) on one of these. Sub opt-in added 2026-11-09. Winning, flat or close to positive is P2 (Attention) at most, and test flags do not escalate to P1 with age.",
     "metrics": [
-      { "metric": "net_revenue_per_visitor", "label": "RPV" },
-      { "metric": "conversion_rate", "label": "CVR" },
-      { "metric": "net_revenue_per_order", "label": "AOV" },
-      { "metric": "pct_subscription_orders", "label": "Sub opt-in" }
+      {
+        "metric": "net_revenue_per_visitor",
+        "label": "RPV"
+      },
+      {
+        "metric": "conversion_rate",
+        "label": "CVR"
+      },
+      {
+        "metric": "net_revenue_per_order",
+        "label": "AOV"
+      },
+      {
+        "metric": "pct_subscription_orders",
+        "label": "Sub opt-in"
+      }
     ]
   },
   "decisionMetrics": {
@@ -259,5 +271,13 @@
     "topN": 8,
     "_comment_minOrders": "The same per-group bar the readiness gate uses. A segment below it is reported as 'Too small', never as a result: slicing until something looks significant is the failure mode this whole feature invites, and the bar is the guard against it.",
     "_comment_dimensions": "visitor_type first, because it is the only dimension on this store where BOTH segments clear the 300-order bar (New 1,345 and Returning 324 on a representative test), and because new versus returning is the split this business already reasons in. device_type is kept because it reliably shows Mobile as judgeable and Desktop as too small, which is itself worth knowing: this store is mobile-dominant enough that desktop cannot be called on a normal test. source_channel is available on demand but only Paid Social clears the bar, so pulling it every run would mostly produce 'Too small' rows."
+  },
+  "testCapacity": {
+    "maxDays": 28,
+    "soonDays": 3,
+    "launchReadyLabels": [
+      "Test is Launch Ready"
+    ],
+    "_comment": "Live tests page (Alex, 2026-12-03: 'what tests are live at a glance across what pages ... should we be launching another test or is our testing capacity maxed out'). Capacity is pages: one test per page; one site-wide and one checkout test at a time. maxDays is the longest a test should run before it is called; a test that will not pass the readiness gate by then is flagged slow, and one past the gate with no clear result by then is called flat. 28 is a starting default, not Alex's number yet. The launch queue is ClickUp tickets whose Ready to Start is one of launchReadyLabels."
   }
 }

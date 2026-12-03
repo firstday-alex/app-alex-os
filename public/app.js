@@ -11,6 +11,7 @@ import { kudosWeek, kudosPage, kudosFileName, addImages, taskIdOf, winKeyOf } fr
 import { reportHtml } from "./kudos-report.js";
 import { groupStarred } from "./starred.js";
 import { backlogCleanup, REQUIRED as BACKLOG_REQUIRED } from "./backlog-cleanup.js";
+import { testCapacity, pageLabel } from "./test-capacity.js";
 import { buildChanges, buildLastWeekWins, buildStandupUpdate, buildThisWeekWins, changeLine, changesText, lastWeekText, standupUpdateText, windowStart } from "./update-text.js";
 
 const $ = (id) => document.getElementById(id);
@@ -158,6 +159,7 @@ function render() {
   part("the workshop", () => renderWorkshop(report));
   part("the sprint", () => renderLayer2(report));
   part("the backlog", () => renderBacklog());
+  part("Live tests", () => renderLiveTests());
   part("the update", () => renderUpdate(report));
   // Only when it is the page on screen: it calls the server, which other pages do not need.
   if (!$("view-donehygiene")?.classList.contains("hidden")) part("Ticket Hygiene", () => renderDoneHygiene());
@@ -7527,7 +7529,7 @@ const NAV_GROUPS = [
   { id: "kudos", pages: [["thisweek", "This week's wins"], ["lastweek", "Last week's wins"], ["kudospages", "Kudos pages"], ["starred", "Starred wins"], ["impact", "Overall impact"]] },
   { id: "cleaning", pages: [["cleaning", "Tidy-ups"]] },
   { id: "planning", pages: [["backlog", "Backlog"], ["workshop", "Workshop"], ["rocks", "Rocks"], ["ecomrocks", "Rock map"], ["plan", "Quarter"], ["ideation", "Ideation"]] },
-  { id: "metrics", pages: [["metrics", "Store metrics"]] },
+  { id: "metrics", pages: [["livetests", "Live tests"], ["metrics", "Store metrics"]] },
   { id: "post", pages: [["mystandup", "1. My stand-up"], ["upsu", "2. Team update"], ["summary", "3. Daily summary"], ["speech", "4. Speak"]] },
 ];
 // On a wide screen the drawer stays open beside the page and is the nav.
@@ -8639,6 +8641,96 @@ function metricFlags() {
     .filter((f) => (String(f.layer) === "3" || String(f.layer) === "0") && ["open", "context"].includes(viewOf(f)))
     .sort((a, b) => (sev[a.severity] ?? 9) - (sev[b.severity] ?? 9) || Boolean(b.isNew) - Boolean(a.isNew));
 }
+/* ------------------------------- live tests -------------------------------
+   Alex, 2026-12-03: "what test are live at a glance across what pages and ... should we
+   be launching another test or is our testing capacity basically maxed out". Rules in
+   public/test-capacity.js. */
+
+const PACE_STATE = {
+  call: ["bad", "Ready for a call"],
+  flat: ["bad", "Call it: no result"],
+  "gate-met": ["warn", "Past the gate, no clear result"],
+  reading: ["", "Heading to the gate"],
+  slow: ["warn", "Too slow to read out"],
+};
+
+function renderLiveTests() {
+  const box = $("livetests");
+  if (!box || !state.report) return;
+  const d = state.report.detail ?? {};
+  const ig = d.intelligems;
+  if (!ig?.tests) {
+    box.innerHTML = `<div class="note"><strong>Tests not loaded.</strong> ${esc(state.report.sections?.intelligems?.reason ?? "The Intelligems pull did not run.")}</div>`;
+    return;
+  }
+  const settings = d.testCapacitySettings ?? {};
+  const labels = (settings.launchReadyLabels ?? ["Test is Launch Ready"]).map((l) => String(l).toLowerCase());
+  const seen = new Set();
+  const queue = [
+    ...(d.clickup?.tasks ?? []).map((t) => ({ ...t, where: "sprint" })),
+    ...(d.backlog?.items ?? []).map((t) => ({ ...t, where: "backlog" })),
+  ].filter((t) => t.bucket !== "done" && labels.includes(String(t.readyToStart?.label ?? "").toLowerCase()) && !seen.has(t.id) && seen.add(t.id));
+  const c = testCapacity(ig.tests, queue, { gate: settings.gate ?? undefined, maxDays: settings.maxDays, soonDays: settings.soonDays });
+
+  const tone = { fix: "sev-p1", call: "sev-attention", hold: "sev-attention", go: "sev-info", idle: "sev-info" }[c.verdict.level];
+  const head = { fix: "Fix first", call: "Call before you launch", hold: "Hold", go: "Yes, there is room", idle: "Room, but nothing queued" }[c.verdict.level];
+  const where = (t) => {
+    const dev = t.device ? ` <span class="chip">${esc(t.device)} only</span>` : "";
+    if (t.scope === "checkout") return `<span class="chip warn">Checkout / shipping</span>${dev}`;
+    if (t.scope === "sitewide") return `<span class="chip warn">Every page</span>${dev}`;
+    const sends = (t.sends ?? []).length ? `<br><span class="meta">sends variant traffic to ${t.sends.map((p) => esc(pageLabel(p))).join(", ")}</span>` : "";
+    return `${t.pages.map((p) => esc(pageLabel(p.path))).join("<br>")}${dev}${sends}`;
+  };
+  const gateCell = (p) => {
+    if (p.etaDays === 0) return "passed";
+    if (p.etaDays == null) return "—";
+    if (!Number.isFinite(p.etaDays)) return "no orders yet";
+    return `~${esc(p.etaDays)} days <span class="meta">(${esc(new Date(p.gateDate).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" }))})</span>`;
+  };
+  const rows = c.tests
+    .map((t) => {
+      const [cls, label] = PACE_STATE[t.pace.state];
+      const name = t.consoleUrl ? `<a href="${esc(t.consoleUrl)}" target="_blank" rel="noreferrer">${esc(t.name)}</a>` : esc(t.name);
+      const paused = t.pace.paused.length ? `<br><span class="meta">paused at 0%: ${esc(t.pace.paused.join(", "))}</span>` : "";
+      const rec = t.pace.state === "call" ? ` <strong>${esc(t.pace.recommendation)}</strong>` : "";
+      return `<tr><td class="wrap">${name}${paused}</td><td class="wrap">${where(t)}</td><td>${esc(t.pace.days)}</td>
+        <td>${esc(t.pace.minOrders ?? "—")} <span class="meta">${t.pace.ordersPerArmPerDay != null ? `(${esc(t.pace.ordersPerArmPerDay)}/day)` : ""}</span></td>
+        <td>${gateCell(t.pace)}</td><td><span class="chip${cls ? ` ${cls}` : ""}">${esc(label)}</span>${rec}</td></tr>`;
+    })
+    .join("");
+
+  const collisions = c.collisions.length
+    ? `<div class="flag sev-p1"><p class="msg"><strong>Tests on the same page.</strong> Neither reads cleanly while both run.</p><ul class="plain">${c.collisions
+        .map((x) => `<li>"${esc(x.a)}" and "${esc(x.b)}" both on ${esc(x.where)}</li>`)
+        .join("")}</ul></div>`
+    : "";
+
+  const launch = c.launch.length
+    ? `<ul class="plain">${c.launch
+        .map((l) => `<li>${l.mayOverlap.length ? '<span class="chip warn">may overlap</span>' : '<span class="chip good">clear</span>'} ${l.url ? `<a href="${esc(l.url)}" target="_blank" rel="noreferrer">${esc(l.name)}</a>` : esc(l.name)} <span class="meta">${esc(l.where ?? "")}${l.mayOverlap.length ? ` · shares a page or tag with ${esc(l.mayOverlap.map((n) => `"${n}"`).join(", "))}` : ""}</span></li>`)
+        .join("")}</ul>`
+    : `<p class="sub">Nothing in ClickUp has Ready to Start set to ${esc((settings.launchReadyLabels ?? ["Test is Launch Ready"]).join(" or "))}.</p>`;
+
+  const pages = c.pages.length
+    ? `<div class="scroll"><table><thead><tr><th>Page</th><th>Test on it</th></tr></thead><tbody>${c.pages
+        .map((p) => `<tr><td>${esc(p.label)}</td><td class="wrap">${p.tests.map((t) => `${esc(t.name)}${t.device ? ` <span class="meta">(${esc(t.device)})</span>` : ""}`).join("<br>")}</td></tr>`)
+        .join("")}</tbody></table></div>${c.overlays.length ? `<p class="meta">On top of every page: ${c.overlays.map((o) => `"${esc(o.name)}" (${o.scope === "checkout" ? "checkout / shipping" : "site-wide"})`).join(", ")}.</p>` : ""}`
+    : `<p class="sub">No page-targeted test is live.</p>`;
+
+  box.innerHTML = `
+    <div class="flag ${tone}"><p class="msg"><strong>${esc(head)}.</strong> ${esc(c.verdict.text)}</p>
+      <p class="meta">${esc(plural(c.count, "live test", "live tests"))} · ${esc(plural(c.pages.length, "page", "pages"))} under test${c.overlays.length ? ` · ${esc(c.overlays.length)} on every page or checkout` : ""} · gate ${esc(c.gate.minDaysRunning)} days and ${esc(c.gate.minOrdersPerGroup)} orders per arm · call by day ${esc(c.maxDays)}</p></div>
+    ${collisions}
+    <details class="section" open><summary><h2>Live now</h2><span class="sec-count">${esc(c.count)}</span></summary>
+      <div class="scroll"><table><thead><tr><th>Test</th><th>Where</th><th>Days</th><th>Orders, smallest arm</th><th>Gate</th><th>State</th></tr></thead><tbody>${rows}</tbody></table></div>
+    </details>
+    <details class="section" open><summary><h2>Launch queue</h2><span class="sec-count">${esc(c.launch.length)}</span></summary>
+      <p class="sub">ClickUp tickets marked Test is Launch Ready, and whether each lands on a page a live test already holds. The overlap is a hint from page paths and names: check before launching.</p>
+      ${launch}
+    </details>
+    <details class="section"><summary><h2>Pages under test</h2><span class="sec-count">${esc(c.pages.length)}</span></summary>${pages}</details>`;
+}
+
 function renderMetrics() {
   const root = $("metrics");
   if (!root || $("view-metrics")?.classList.contains("hidden")) return;
@@ -8718,7 +8810,7 @@ document.addEventListener("click", async (event) => {
   }
 });
 
-const MOVED_VIEWS = { update: "upsu", wins: "impact", tests: "metrics" };
+const MOVED_VIEWS = { update: "upsu", wins: "impact", tests: "livetests" };
 
 function showView(name) {
   name = MOVED_VIEWS[name] ?? name;
@@ -8756,6 +8848,7 @@ function showView(name) {
   if (name === "start") loadMoves();
   if (name === "cleaning") renderCleaning();
   if (name === "metrics") renderMetrics();
+  if (name === "livetests") renderLiveTests();
   if (name === "summary") {
     if (!speech.loaded) loadSpeech();
     if (!slackTodo.data && !slackTodo.loading) loadSlackTodos();
