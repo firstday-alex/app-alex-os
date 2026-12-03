@@ -10,6 +10,7 @@ import { buildAgenda, agendaText } from "./workshop.js";
 import { kudosWeek, kudosPage, kudosFileName, addImages, taskIdOf, winKeyOf } from "./kudos.js";
 import { reportHtml } from "./kudos-report.js";
 import { groupStarred } from "./starred.js";
+import { backlogCleanup, REQUIRED as BACKLOG_REQUIRED } from "./backlog-cleanup.js";
 import { buildChanges, buildLastWeekWins, buildStandupUpdate, buildThisWeekWins, changeLine, changesText, lastWeekText, standupUpdateText, windowStart } from "./update-text.js";
 
 const $ = (id) => document.getElementById(id);
@@ -2699,6 +2700,160 @@ function backlogLine(t) {
   return `<li>${t.ready ? '<span class="chip good">Ready</span> ' : ""}${t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noreferrer">${esc(t.name)}</a>` : esc(t.name)} <span class="meta">${names.length ? initialsHtml(names) : "nobody assigned"}</span></li>`;
 }
 
+/* ------------------------------ backlog clean-up ------------------------------
+   Alex, 2026-12-03: "i need more focus on helping clean the backlog". Urgent is for dated
+   work; about 3 High and 3 Normal per person, the rest Low; every ticket carries ECOM
+   ROCK, an assignee, Ready to Start and Task Category; requests are triaged first; stale
+   Low tickets are offered for closing. Rules in public/backlog-cleanup.js; each fix saves
+   one field to ClickUp through /backlog-fix. */
+
+const bfNote = { text: "", error: false };
+const bfShowAll = new Set();
+const PRIO_LABEL = { urgent: "Urgent", high: "High", normal: "Normal", low: "Low" };
+
+function bfSelect(t, field, options, current, placeholder) {
+  const opts = options.map((o) => `<option value="${esc(o.id)}"${String(o.id) === String(current ?? "") ? " selected" : ""}>${esc(o.label)}</option>`).join("");
+  return `<select class="sm" data-bf-field="${esc(field)}" data-id="${esc(t.id)}" aria-label="${esc(placeholder)} for ${esc(t.name)}"><option value="">${esc(placeholder)}</option>${opts}</select>`;
+}
+
+function bfControls(t, fields) {
+  const opts = state.report?.detail?.backlog?.options ?? {};
+  const people = (state.people ?? []).filter((p) => p.clickupUserId).map((p) => ({ id: String(p.clickupUserId), label: p.name }));
+  const out = [];
+  for (const f of fields) {
+    if (f === "priority") out.push(bfSelect(t, "priority", Object.entries(PRIO_LABEL).map(([id, label]) => ({ id, label })), String(t.priority ?? "").toLowerCase(), "Priority…"));
+    if (f === "rock" && opts.rock) out.push(bfSelect(t, "rock", opts.rock, t.bigSwing?.optionId, "ECOM ROCK…"));
+    if (f === "ready" && opts.readyToStart) out.push(bfSelect(t, "ready", opts.readyToStart, t.readyToStart?.optionId, "Ready to Start…"));
+    if (f === "category" && opts.taskCategory) out.push(bfSelect(t, "category", opts.taskCategory, t.taskCategory?.optionId, "Task Category…"));
+    if (f === "assignee" && people.length) out.push(bfSelect(t, "assignee", people, null, "Assign…"));
+  }
+  return out.join("");
+}
+
+function bfRow(t, controls, extra = "") {
+  const names = toPeople(t.assignees).map((p) => p.name);
+  const p = String(t.priority ?? "").toLowerCase();
+  const bits = [
+    p ? `<span class="chip${p === "urgent" ? " bad" : p === "high" ? " warn" : ""}">${esc(PRIO_LABEL[p] ?? p)}</span>` : `<span class="chip">no priority</span>`,
+    names.length ? initialsHtml(names) : "nobody",
+    t.bigSwing?.label ? esc(t.bigSwing.label) : null,
+  ].filter(Boolean);
+  return `<div class="sp-drift-row" data-bf-row="${esc(t.id)}">
+    <span class="sp-name">${t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noreferrer">${esc(t.name)}</a>` : esc(t.name)}</span>
+    <span class="meta">${bits.join(" · ")}${extra}</span>
+    <span class="grow"></span>
+    ${controls}
+  </div>`;
+}
+
+/** One block of the clean-up: a heading that says what to do, then its tickets, 12 shown until "all". */
+function bfBlock(key, sev, title, why, rows) {
+  if (!rows.length) return "";
+  const shown = bfShowAll.has(key) ? rows : rows.slice(0, 12);
+  const more = rows.length > shown.length ? `<button type="button" class="ghost sm" data-bf-more="${esc(key)}">Show all ${esc(rows.length)}</button>` : "";
+  return `<div class="flag ${sev} sp-drift">
+    <p class="msg"><strong>${title}</strong> <span class="meta">${esc(why)}</span></p>
+    ${shown.join("")}${more}
+  </div>`;
+}
+
+function cleanupHtml(info) {
+  const cfg = state.report?.detail?.backlogCleanupSettings ?? {};
+  const c = backlogCleanup(info.items, { ...cfg, nameOf: (u) => u.username ?? String(u.id) });
+  if (!c.total) return "";
+  const lv = c.byLevel;
+  const mix = ["urgent", "high", "normal", "low"].map((p) => `${PRIO_LABEL[p]} ${lv[p]}`).join(" · ") + (lv.none ? ` · no priority ${lv.none}` : "");
+  const pct = Math.round((c.complete / c.total) * 100);
+  const missingNames = Object.fromEntries(BACKLOG_REQUIRED);
+
+  const due = (t) => `<span class="bf-due"><input type="date" class="sm" data-bf-date="${esc(t.id)}" value="${esc(nextFriday())}"><button type="button" class="sm" data-bf-set="due" data-id="${esc(t.id)}">Set date</button></span>`;
+  const btn = (t, field, value, label) => `<button type="button" class="ghost sm" data-bf-set="${esc(field)}" data-value="${esc(value)}" data-id="${esc(t.id)}">${esc(label)}</button>`;
+
+  const blocks = [
+    bfBlock("requests", "sev-p1", `${esc(plural(c.requests.length, "request", "requests"))} to triage.`, "Marked New Request or tagged outside-request. Give each a priority and an owner, then set Ready to Start past New Request.",
+      c.requests.map((t) => bfRow(t, bfControls(t, ["priority", "assignee", "ready"])))),
+    bfBlock("urgent", "sev-p1", `${esc(plural(c.urgentNoDate.length, "Urgent ticket has", "Urgent tickets have"))} no due date.`, "Urgent is for work with a date. Set the date, or move it to High.",
+      c.urgentNoDate.map((t) => bfRow(t, `${due(t)}${btn(t, "priority", "high", "Move to High")}`))),
+    ...c.overCap.map((g) =>
+      bfBlock(`cap-${g.person.id}-${g.level}`, "sev-attention", `${esc(g.person.name)} has ${esc(g.count)} ${esc(PRIO_LABEL[g.level])}, target ${esc(g.cap)}.`,
+        `Move ${g.over} to ${PRIO_LABEL[g.moveTo]}. Suggested: the ones least ready to start (marked); keep whichever matter most.`,
+        g.tickets.map((t) => bfRow(t, t.suggestDown ? btn(t, "priority", g.moveTo, `Move to ${PRIO_LABEL[g.moveTo]}`) : bfControls(t, ["priority"]), t.suggestDown ? ` · <strong>suggested → ${esc(PRIO_LABEL[g.moveTo])}</strong>` : "")))),
+    bfBlock("nopriority", "sev-attention", `${esc(plural(c.noPriority.length, "ticket has", "tickets have"))} no priority.`, "Pick one; Low is fine for anything not this sprint or next.",
+      c.noPriority.map((t) => bfRow(t, bfControls(t, ["priority"])))),
+    bfBlock("missing", "sev-info", `${esc(plural(c.missing.length, "ticket is", "tickets are"))} missing a field.`, "Every backlog ticket should carry ECOM ROCK, an assignee, Ready to Start and Task Category. Highest priority first.",
+      c.missing.map((t) => bfRow(t, bfControls(t, t.missing), ` · needs ${esc(t.missing.map((m) => missingNames[m]).join(", "))}`))),
+    bfBlock("stale", "sev-info", `${esc(plural(c.stale.length, "Low ticket has", "Low tickets have"))} sat untouched ${esc(c.staleDays)}+ days.`, "Close what will not happen (sets completed; it can be reopened in ClickUp), or raise its priority if it will.",
+      c.stale.map((t) => bfRow(t, `${btn(t, "close", "", "Close")}${bfControls(t, ["priority"])}`, ` · untouched ${esc(t.idleDays)} days`))),
+  ].join("");
+
+  return `<details class="section" open><summary><h2>Clean up</h2><span class="sec-count">${esc(c.todo)}</span></summary>
+    <p class="sub"><strong>${esc(c.complete)} of ${esc(c.total)}</strong> open tickets (${esc(pct)}%) have ECOM ROCK, an assignee, Ready to Start and Task Category. ${esc(mix)}. Target per person: ${esc(c.caps.high)} High and ${esc(c.caps.normal)} Normal, the rest Low.</p>
+    ${bfNote.text ? `<p class="meta${bfNote.error ? " triage-error" : ""}">${esc(bfNote.text)}</p>` : ""}
+    ${blocks || `<p class="sub">Nothing to clean: every open backlog ticket is set and within the targets.</p>`}
+  </details>`;
+}
+
+async function bfSave(id, field, value, el) {
+  if (el) el.disabled = true;
+  bfNote.text = "Saving to ClickUp…";
+  bfNote.error = false;
+  try {
+    const res = await fetch(`${FN}/backlog-fix`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ taskId: id, field, value }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+    // Reflect it here until the next readout reads it back from ClickUp.
+    const items = state.report?.detail?.backlog?.items ?? [];
+    const t = items.find((x) => String(x.id) === String(id));
+    const opts = state.report?.detail?.backlog?.options ?? {};
+    if (t) {
+      if (field === "priority") t.priority = body.value;
+      if (field === "due") t.dueDate = body.value;
+      if (field === "close") t.bucket = "done";
+      if (field === "assignee") t.assignees = [...(t.assignees ?? []), { id: String(value), username: body.value }];
+      const pick = (list) => (list ?? []).find((o) => String(o.id) === String(value));
+      if (field === "rock") t.bigSwing = { optionId: String(value), label: pick(opts.rock)?.label ?? body.value };
+      if (field === "ready") t.readyToStart = { optionId: String(value), label: pick(opts.readyToStart)?.label ?? body.value };
+      if (field === "category") t.taskCategory = { optionId: String(value), label: pick(opts.taskCategory)?.label ?? body.value };
+      if (field === "ready") t.ready = String(t.readyToStart.label ?? "").toLowerCase() === "ready";
+    }
+    const what = field === "close" ? "closed" : field === "due" ? `due ${new Date(body.value).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}` : `${field === "rock" ? "ECOM ROCK" : field === "ready" ? "Ready to Start" : field === "category" ? "Task Category" : field} → ${PRIO_LABEL[body.value] ?? body.value}`;
+    bfNote.text = `Saved in ClickUp: "${t?.name ?? id}" ${what}.`;
+  } catch (err) {
+    bfNote.text = `Not saved: ${err.message}`;
+    bfNote.error = true;
+  }
+  renderBacklog();
+}
+
+document.addEventListener("change", (event) => {
+  const sel = event.target.closest("select[data-bf-field]");
+  if (!sel || !sel.value) return;
+  bfSave(sel.dataset.id, sel.dataset.bfField, sel.value, sel);
+});
+
+document.addEventListener("click", (event) => {
+  const more = event.target.closest("[data-bf-more]");
+  if (more) {
+    bfShowAll.add(more.dataset.bfMore);
+    renderBacklog();
+    return;
+  }
+  const btn = event.target.closest("[data-bf-set]");
+  if (!btn) return;
+  const field = btn.dataset.bfSet;
+  const id = btn.dataset.id;
+  if (field === "due") {
+    const date = document.querySelector(`[data-bf-date="${CSS.escape(id)}"]`)?.value;
+    if (!date) {
+      bfNote.text = "Pick a date first.";
+      bfNote.error = true;
+      return renderBacklog();
+    }
+    return bfSave(id, "due", date, btn);
+  }
+  bfSave(id, field, btn.dataset.value, btn);
+});
+
 /* ---------------------------------- backlog ----------------------------------
    Its own tab, apart from the sprint: the pre-planning check on the Ready pool, then
    every open backlog ticket under the rock it reaches through its Big Swing, Ready first.
@@ -2733,8 +2888,9 @@ function renderBacklog() {
   const sortGroups = (map) => [...map.values()].sort((a, b) => b.tasks.filter((t) => t.ready).length - a.tasks.filter((t) => t.ready).length || b.tasks.length - a.tasks.length);
   const off = sortGroups(offRock);
   box.innerHTML = `
+    ${cleanupHtml(info)}
     ${state.rocks ? "" : `<p class="sub">Loading the rocks to place each ticket…</p>`}
-    <details class="section" open><summary><h2>By rock</h2><span class="sec-count">${esc(open.length - off.reduce((n, g) => n + g.tasks.length, 0))}</span></summary>
+    <details class="section"><summary><h2>By rock</h2><span class="sec-count">${esc(open.length - off.reduce((n, g) => n + g.tasks.length, 0))}</span></summary>
       ${sortGroups(byRock).map(group).join("") || `<p class="sub">No open backlog ticket reaches a rock yet.</p>`}
     </details>
     ${off.length

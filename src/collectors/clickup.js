@@ -302,6 +302,33 @@ export function isReadyTask(task, ready) {
   return String(value) === String(ready.readyOptionId) || (ready.readyOrderindex != null && Number(value) === Number(ready.readyOrderindex));
 }
 
+/**
+ * One dropdown on a raw task, read from the task's own copy of the field: { optionId,
+ * label } or null when unset. The task carries the field's options, so no field map is
+ * needed, which is what lets the backlog read fields the sprint list's map does not hold.
+ */
+export function dropdownOn(task, fieldId) {
+  if (!fieldId) return null;
+  const field = (task.custom_fields ?? []).find((f) => f.id === fieldId);
+  if (!field || field.value == null || field.value === "") return null;
+  const options = field.type_config?.options ?? [];
+  const hit = options.find((o) => String(o.id) === String(field.value)) ?? options.find((o) => o.orderindex != null && Number(o.orderindex) === Number(field.value));
+  return hit ? { optionId: String(hit.id), label: hit.name ?? null } : { optionId: String(field.value), label: null, unresolved: true };
+}
+
+/** A dropdown's options as the backlog's tasks carry them: [{ id, label }] in ClickUp's order, or null. */
+export function dropdownOptions(rawTasks, fieldId) {
+  if (!fieldId) return null;
+  for (const task of rawTasks ?? []) {
+    const field = (task.custom_fields ?? []).find((f) => f.id === fieldId);
+    const options = field?.type_config?.options;
+    if (Array.isArray(options) && options.length) {
+      return [...options].sort((a, b) => (a.orderindex ?? 0) - (b.orderindex ?? 0)).map((o) => ({ id: String(o.id), label: o.name ?? String(o.id) }));
+    }
+  }
+  return null;
+}
+
 /** Open backlog tickets, optionally filtered by ClickUp to Ready only. */
 async function fetchBacklogPages({ config, token, logger, fetchImpl, sleep, label, filter = null }) {
   const cu = config.clickup;
@@ -521,17 +548,31 @@ export async function collectClickUp({ config, token, store, logger, fetchImpl, 
   // The whole open backlog, and the next sprint's pool within it. A failure here costs
   // the planning panels, never the readout.
   let backlog = null;
+  let backlogOptions = null;
   let backlogReady = null;
   let backlogReadyError = null;
   if (config.clickup.preSprint?.enabled) {
     try {
       const pulled = await fetchBacklogOpen({ config, token, logger, fetchImpl, sleep });
       const ready = config.clickup.customFields?.readyToStart;
+      const categoryId = config.clickup.customFields?.taskCategory?.id ?? null;
+      // Ready to Start and Task Category ride along for the backlog clean-up (Alex,
+      // 2026-12-03: every backlog ticket should carry ECOM ROCK, an assignee, Ready to
+      // Start and Task Category).
       backlog = pulled
         ? pulled.items.map((task) => ({
             ...normalizeTask(task, { fieldMap, statusMap: config.clickup.statusMap, logger }),
             ready: isReadyTask(task, ready),
+            readyToStart: dropdownOn(task, ready?.id),
+            taskCategory: dropdownOn(task, categoryId),
           }))
+        : null;
+      backlogOptions = pulled
+        ? {
+            readyToStart: dropdownOptions(pulled.items, ready?.id),
+            taskCategory: dropdownOptions(pulled.items, categoryId),
+            rock: dropdownOptions(pulled.items, fieldMap.bigSwing?.id),
+          }
         : null;
       backlogReady = backlog && ready?.id && ready.readyOptionId ? backlog.filter((t) => t.ready) : null;
     } catch (err) {
@@ -558,6 +599,7 @@ export async function collectClickUp({ config, token, store, logger, fetchImpl, 
     comments,
     members,
     backlog,
+    backlogOptions,
     backlogReady,
     backlogReadyError,
     whereabouts,

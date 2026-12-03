@@ -51,6 +51,14 @@
       "type": "drop_down",
       "_comment": "On both the sprint and the backlog list. A backlog ticket set to Ready is in the pool for the next sprint, which is what the pre-sprint check reads. Option ids read live 2026-10-22.",
       "readyOrderindex": 1
+    },
+    "taskCategory": {
+      "id": "921d6421-2ad0-49e7-97d0-f202b0ec376b",
+      "matchName": [
+        "Task Category"
+      ],
+      "type": "drop_down",
+      "_comment": "Read on the backlog for the clean-up (Development, Design, Merchandising / Authoring, ...). Id read live 2026-12-03."
     }
   },
   "statusMap": {
@@ -110,5 +118,19 @@
   "preSprint": {
     "enabled": true,
     "_comment": "Before sprint planning: reads the backlog tickets marked Ready to Start = Ready and checks the coming sprint against the rocks. Alex chose the backlog list as the planning pool on 2026-10-22. Read only."
+  },
+  "backlogCleanup": {
+    "highPerPerson": 3,
+    "normalPerPerson": 3,
+    "staleDays": 60,
+    "requestTags": [
+      "outside-request"
+    ],
+    "requestReadyLabels": [
+      "New Request"
+    ],
+    "_comment": "Alex, 2026-12-03: Urgent is for dated work only. Per person on the backlog, about 3 High and 3 Normal, the rest Low. Every backlog ticket should carry ECOM ROCK, an assignee, Ready to Start and Task Category. Requests (Ready to Start = New Request, or tagged outside-request) are triaged first. Low tickets untouched this many days are offered for closing.",
+    "closeStatus": "completed",
+    "_closeStatus": "The Site Backlog's closed-type status, read live 2026-12-03 (backlog, prioritized / grooming, ..., done, completed). Close on a stale Low ticket sets it; it can be reopened in ClickUp."
   }
 }

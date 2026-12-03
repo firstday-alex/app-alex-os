@@ -580,8 +580,10 @@ export function computeFlags({ snapshots, baselines, config, settings = null, st
           })
         : { available: false, reason: "the ClickUp pull did not run" },
       // The open backlog, for planning under each rock on the Rocks view.
+      // The clean-up's targets (config clickup.backlogCleanup), for the Backlog view.
+      backlogCleanupSettings: config.clickup?.backlogCleanup ?? null,
       backlog: Array.isArray(snapshots.clickup?.backlog)
-        ? { available: true, items: snapshots.clickup.backlog }
+        ? { available: true, items: snapshots.clickup.backlog, options: snapshots.clickup.backlogOptions ?? null }
         : { available: false, reason: snapshots.clickup?.backlogReadyError ?? "the backlog was not collected" },
     },
   };

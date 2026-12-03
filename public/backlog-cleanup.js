@@ -1,0 +1,129 @@
+// Backlog clean-up: what to fix on the open backlog, each item a thing to do.
+//
+// Alex, 2026-12-03:
+//   - Urgent is for work with a date. Urgent and no due date: set one, or it is High.
+//   - Per person, about 3 High and 3 Normal on the backlog; the rest Low.
+//   - Every ticket should carry ECOM ROCK, an assignee, Ready to Start and Task Category.
+//   - Requests (Ready to Start = New Request, or tagged outside-request) are triaged first.
+//   - Even Low gets cleaned: Low tickets nobody has touched in a long while are offered
+//     for closing.
+//
+// Pure: takes the backlog items the readout carries, returns lists. The page renders
+// them and the fixes go to ClickUp through /backlog-fix.
+
+export const PRIORITIES = ["urgent", "high", "normal", "low"];
+export const REQUIRED = [
+  ["rock", "ECOM ROCK"],
+  ["assignee", "assignee"],
+  ["ready", "Ready to Start"],
+  ["category", "Task Category"],
+];
+
+const DAY = 86_400_000;
+const norm = (s) => String(s ?? "").trim().toLowerCase();
+const prio = (t) => (PRIORITIES.includes(norm(t.priority)) ? norm(t.priority) : null);
+
+/** Which of the four fields a ticket is missing, as keys of REQUIRED. */
+export function missingFields(t) {
+  const out = [];
+  if (!t.bigSwing?.optionId) out.push("rock");
+  if (!(t.assignees ?? []).length) out.push("assignee");
+  if (!t.readyToStart?.optionId) out.push("ready");
+  if (!t.taskCategory?.optionId) out.push("category");
+  return out;
+}
+
+/** A request still to triage: marked New Request, or carrying a request tag. */
+export function isRequest(t, settings = {}) {
+  const labels = (settings.requestReadyLabels ?? ["New Request"]).map(norm);
+  const tags = (settings.requestTags ?? ["outside-request"]).map(norm);
+  return labels.includes(norm(t.readyToStart?.label)) || (t.tags ?? []).some((g) => tags.includes(norm(g)));
+}
+
+/**
+ * Over the per-person target, the tickets suggested to move down one level: the ones
+ * least ready to start. Kept first, in order: Ready to Start = Ready, then has a due
+ * date, then has a ROCK, then most recently touched. The rest past the target are the
+ * suggestion. A ticket on two people counts for each.
+ */
+function keepOrder(a, b) {
+  const score = (t) => [norm(t.readyToStart?.label) === "ready" || t.ready ? 1 : 0, t.dueDate ? 1 : 0, t.bigSwing?.optionId ? 1 : 0];
+  const [sa, sb] = [score(a), score(b)];
+  for (let i = 0; i < sa.length; i++) if (sa[i] !== sb[i]) return sb[i] - sa[i];
+  return (b.dateUpdated ?? 0) - (a.dateUpdated ?? 0);
+}
+
+/**
+ * @param items   the readout's open backlog tickets
+ * @param opts    { highPerPerson, normalPerPerson, staleDays, requestTags, requestReadyLabels, now, nameOf }
+ */
+export function backlogCleanup(items, opts = {}) {
+  const now = opts.now ?? Date.now();
+  const caps = { high: opts.highPerPerson ?? 3, normal: opts.normalPerPerson ?? 3 };
+  const staleDays = opts.staleDays ?? 60;
+  const nameOf = opts.nameOf ?? ((u) => u.username ?? String(u.id));
+  const open = (items ?? []).filter((t) => t.bucket !== "done" && !t.archived && !t.closed);
+
+  const requests = open.filter((t) => isRequest(t, opts));
+  const urgentNoDate = open.filter((t) => prio(t) === "urgent" && !t.dueDate);
+  const noPriority = open.filter((t) => !prio(t));
+
+  // Per person, per level. Nobody assigned is not a person to cap; it shows under missing.
+  const people = new Map();
+  for (const t of open) {
+    const p = prio(t);
+    if (p !== "high" && p !== "normal") continue;
+    for (const u of t.assignees ?? []) {
+      const id = String(u.id);
+      if (!people.has(id)) people.set(id, { id, name: nameOf(u), high: [], normal: [] });
+      people.get(id)[p].push(t);
+    }
+  }
+  const overCap = [];
+  for (const person of people.values()) {
+    for (const level of ["high", "normal"]) {
+      const list = [...person[level]].sort(keepOrder);
+      if (list.length <= caps[level]) continue;
+      overCap.push({
+        person: { id: person.id, name: person.name },
+        level,
+        cap: caps[level],
+        count: list.length,
+        over: list.length - caps[level],
+        moveTo: level === "high" ? "normal" : "low",
+        tickets: list.map((t, i) => ({ ...t, suggestDown: i >= caps[level] })),
+      });
+    }
+  }
+  overCap.sort((a, b) => b.over - a.over || a.person.name.localeCompare(b.person.name));
+
+  const missing = open
+    .map((t) => ({ ...t, missing: missingFields(t) }))
+    .filter((t) => t.missing.length)
+    .sort((a, b) => PRIORITIES.indexOf(prio(a) ?? "low") - PRIORITIES.indexOf(prio(b) ?? "low") || b.missing.length - a.missing.length);
+
+  const stale = open
+    .filter((t) => (prio(t) ?? "low") === "low" && !isRequest(t, opts))
+    .map((t) => ({ ...t, idleDays: Math.floor((now - (t.dateUpdated ?? t.dateCreated ?? now)) / DAY) }))
+    .filter((t) => t.idleDays >= staleDays)
+    .sort((a, b) => b.idleDays - a.idleDays);
+
+  const complete = open.filter((t) => !missingFields(t).length).length;
+  const byLevel = Object.fromEntries([...PRIORITIES, "none"].map((p) => [p, open.filter((t) => (prio(t) ?? "none") === p).length]));
+
+  return {
+    total: open.length,
+    complete,
+    byLevel,
+    caps,
+    staleDays,
+    requests,
+    urgentNoDate,
+    noPriority,
+    overCap,
+    missing,
+    stale,
+    /** How many things there are to do, for the section's count. */
+    todo: requests.length + urgentNoDate.length + noPriority.length + overCap.reduce((n, g) => n + g.over, 0) + missing.length + stale.length,
+  };
+}
