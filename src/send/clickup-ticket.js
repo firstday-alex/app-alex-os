@@ -36,7 +36,7 @@ const CLAUDE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "ima
 const NEW_REQUEST = "new request";
 
 /** The field names the draft may fill, as the list names them. Ready to Start? is code's. */
-const DROPDOWNS = { typeOfRequest: "Type of Request", taskCategory: "Task Category", rock: "ROCK", tactic: "TACTIC", experimentType: "Experiment Type" };
+const DROPDOWNS = { typeOfRequest: "Type of Request", taskCategory: "Task Category", rock: "ECOM ROCK", tactic: "ECOM TACTIC", experimentType: "Experiment Type" };
 const TEXTS = { experimentHypothesis: "Experiment Hypothesis", testingRequirements: "Testing Requirements", deploymentNotes: "Deployment Notes", testTargeting: "🧪 Test Targeting" };
 const PRIORITY = { urgent: 1, high: 2, normal: 3, low: 4 };
 

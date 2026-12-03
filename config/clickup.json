@@ -16,25 +16,31 @@
   "customFields": {
     "_removed_taskOwner": "Project Owner (673c4185) is no longer read. Alex, 2026-11-17: rock ownership comes from the rocks; on a ticket the assignees are who it belongs to, for follow-ups and kudos.",
     "leadershipPriority": {
-      "id": "de6b3171-e1ed-4078-ac4c-f1f1c9a4fd4b",
+      "id": "8221ca79-46da-44cb-a186-ff28827186f9",
       "matchName": [
+        "🎯 ECOM TACTIC",
+        "ECOM TACTIC",
         "TACTIC",
         "Rock Reference",
         "Leadership Priority"
       ],
       "type": "drop_down",
       "_comment": "Rock Reference. The quarterly outcome a ticket ladders up to.",
-      "_renamed": "Read live 2026-11-09: this field (same id) is now named TACTIC in ClickUp, with options like ncAOV, CVR, LTV, Sub opt-in for NC. Matched by id, so the rename changes no data."
+      "_renamed": "Read live 2026-11-09: this field (same id) is now named TACTIC in ClickUp, with options like ncAOV, CVR, LTV, Sub opt-in for NC. Matched by id, so the rename changes no data.",
+      "_replaced": "2026-12-03: the old TACTIC field (de6b3171) was deleted in ClickUp; Alex made '🎯 ECOM TACTIC' (8221ca79) on Current Sprint and Site Backlog. Read live 2026-12-03."
     },
     "bigSwing": {
-      "id": "f9135883-30f4-42ab-89af-69173768c248",
+      "id": "c2032ec0-66e6-4560-8570-b2353ebe3fe5",
       "matchName": [
+        "🪨 ECOM ROCK",
+        "ECOM ROCK",
         "ROCK",
         "Big Swing"
       ],
       "type": "drop_down",
       "_renamed": "Read live 2026-11-09: this field (same id) is now named ROCK in ClickUp, with options like Family Bundle Builder, All-in-1 Bundle, Bundles / Upsells 2.0. Matched by id, so the rename changes no data.",
-      "_comment": "Created 2026-09-10. This is the field the cross layer rule is actually about: 'at least one, and really only one, big swing tied to a leadership priority'. Rock Reference says which quarterly outcome a ticket serves; Big Swing says which project it belongs to. They are different questions and the system reads both."
+      "_comment": "Created 2026-09-10. This is the field the cross layer rule is actually about: 'at least one, and really only one, big swing tied to a leadership priority'. Rock Reference says which quarterly outcome a ticket serves; Big Swing says which project it belongs to. They are different questions and the system reads both.",
+      "_replaced": "2026-12-03: the old ROCK field (f9135883) was deleted in ClickUp; Alex made '🪨 ECOM ROCK' (c2032ec0) on Current Sprint and Site Backlog. Read live 2026-12-03."
     },
     "readyToStart": {
       "id": "72c5ec33-ab55-466c-980c-53b10c6f916a",

@@ -92,12 +92,18 @@ export async function fetchFieldMap({ config, token, store, logger, fetchImpl, s
     // A cached map that is missing a field we want is stale in the way that matters:
     // someone just created the field in ClickUp and we would otherwise ignore it for a
     // day. Refetch instead of serving a map that cannot see it.
-    const wantsButLacks = WANTED_FIELDS.some((key) => cu.customFields?.[key] && !cached?.[key]);
+    // Likewise a map holding a different field id than config names: the field was
+    // replaced in ClickUp (2026-12-03, ROCK and TACTIC were deleted and remade).
+    const stale = (key) => {
+      const spec = cu.customFields?.[key];
+      return spec && (!cached?.[key] || (spec.id && cached[key].id !== spec.id));
+    };
+    const wantsButLacks = WANTED_FIELDS.some(stale);
     if (cached && !wantsButLacks) return cached;
     if (cached && wantsButLacks) {
       logger?.info?.("clickup.field_map_refetch", {
-        reason: "a configured field is absent from the cached map",
-        missing: WANTED_FIELDS.filter((key) => cu.customFields?.[key] && !cached?.[key]),
+        reason: "a configured field is absent from the cached map, or has a different id",
+        missing: WANTED_FIELDS.filter(stale),
       });
     }
   }

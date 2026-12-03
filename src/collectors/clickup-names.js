@@ -1,8 +1,8 @@
 // ClickUp's ROCK and TACTIC dropdowns are meant to carry the same names as the rocks and
 // tactics in the marketing standup (Alex, 2026-11-09):
 //
-//   ROCK   (field f9135883, `bigSwing` in code: it was named Big Swing)   = a quarterly rock
-//   TACTIC (field de6b3171, `leadershipPriority` in code: was Rock Reference) = one of its tactics
+//   ECOM ROCK (field c2032ec0, `bigSwing` in code; was ROCK f9135883, deleted) = a quarterly rock
+//   ECOM TACTIC (field 8221ca79, `leadershipPriority` in code; was TACTIC de6b3171, deleted) = one of its tactics
 //
 // So a ticket is linked by name, every run, from the current option names. A rock owns
 // the ROCK option that names it and the TACTIC options that name its open tactics, on
