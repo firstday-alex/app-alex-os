@@ -10,7 +10,7 @@ import { buildAgenda, agendaText } from "./workshop.js";
 import { kudosWeek, kudosPage, kudosFileName, addImages, taskIdOf, winKeyOf } from "./kudos.js";
 import { reportHtml } from "./kudos-report.js";
 import { groupStarred } from "./starred.js";
-import { backlogCleanup, oldAndStale, REQUIRED as BACKLOG_REQUIRED } from "./backlog-cleanup.js";
+import { backlogCleanup, oldAndStale, laddersUp, REQUIRED as BACKLOG_REQUIRED } from "./backlog-cleanup.js";
 import { testCapacity, pageLabel } from "./test-capacity.js";
 import { buildChanges, buildLastWeekWins, buildStandupUpdate, buildThisWeekWins, changeLine, changesText, lastWeekText, standupUpdateText, windowStart } from "./update-text.js";
 
@@ -2725,6 +2725,7 @@ function bfControls(t, fields) {
   for (const f of fields) {
     if (f === "priority") out.push(bfSelect(t, "priority", Object.entries(PRIO_LABEL).map(([id, label]) => ({ id, label })), String(t.priority ?? "").toLowerCase(), "Priority…"));
     if (f === "rock" && opts.rock) out.push(bfSelect(t, "rock", opts.rock, t.bigSwing?.optionId, "ECOM ROCK…"));
+    if (f === "tactic" && opts.tactic) out.push(bfSelect(t, "tactic", opts.tactic, t.leadershipPriority?.optionId, "ECOM TACTIC…"));
     if (f === "ready" && opts.readyToStart) out.push(bfSelect(t, "ready", opts.readyToStart, t.readyToStart?.optionId, "Ready to Start…"));
     if (f === "category" && opts.taskCategory) out.push(bfSelect(t, "category", opts.taskCategory, t.taskCategory?.optionId, "Task Category…"));
     if (f === "assignee" && people.length) out.push(bfSelect(t, "assignee", people, null, "Assign…"));
@@ -2780,12 +2781,14 @@ function cleanupHtml(info) {
       bfBlock(`cap-${g.person.id}-${g.level}`, "sev-attention", `${esc(g.person.name)} has ${esc(g.count)} ${esc(PRIO_LABEL[g.level])}, target ${esc(g.cap)}.`,
         `Move ${g.over} to ${PRIO_LABEL[g.moveTo]}. Suggested: the ones least ready to start (marked); keep whichever matter most.`,
         g.tickets.map((t) => bfRow(t, t.suggestDown ? btn(t, "priority", g.moveTo, `Move to ${PRIO_LABEL[g.moveTo]}`) : bfControls(t, ["priority"]), t.suggestDown ? ` · <strong>suggested → ${esc(PRIO_LABEL[g.moveTo])}</strong>` : "")))),
+    bfBlock("offstrategy", "sev-attention", `${esc(plural(c.offStrategy.length, "ticket above Low ladders", "tickets above Low ladder"))} up to no rock or tactic.`, "No ECOM ROCK and no ECOM TACTIC. Set one if it serves a rock; if not, it is Low, or close it.",
+      c.offStrategy.map((t) => bfRow(t, `${bfControls(t, ["rock", "tactic"])}${btn(t, "priority", "low", "Move to Low")}`))),
     bfBlock("nopriority", "sev-attention", `${esc(plural(c.noPriority.length, "ticket has", "tickets have"))} no priority.`, "Pick one; Low is fine for anything not this sprint or next.",
       c.noPriority.map((t) => bfRow(t, bfControls(t, ["priority"])))),
     bfBlock("missing", "sev-info", `${esc(plural(c.missing.length, "ticket is", "tickets are"))} missing a field.`, "Every backlog ticket should carry ECOM ROCK, an assignee, Ready to Start and Task Category. Highest priority first.",
       c.missing.map((t) => bfRow(t, bfControls(t, t.missing), ` · needs ${esc(t.missing.map((m) => missingNames[m]).join(", "))}`))),
     bfBlock("stale", "sev-info", `${esc(plural(c.stale.length, "Low ticket has", "Low tickets have"))} sat untouched ${esc(c.staleDays)}+ days.`, "Close what will not happen (sets completed; it can be reopened in ClickUp), or raise its priority if it will.",
-      c.stale.map((t) => bfRow(t, `${btn(t, "close", "", "Close")}${bfControls(t, ["priority"])}`, ` · untouched ${esc(t.idleDays)} days`))),
+      c.stale.map((t) => bfRow(t, `${btn(t, "close", "", "Close")}${bfControls(t, ["priority"])}`, ` · untouched ${esc(t.idleDays)} days${t.ladder ? "" : " · <strong>ladders up to nothing</strong>"}`))),
   ].join("");
 
   return `<details class="section" open><summary><h2>Clean up</h2><span class="sec-count">${esc(c.todo)}</span></summary>
@@ -2807,9 +2810,9 @@ function oldStaleHtml() {
     ...(d.backlog?.items ?? []).map((t) => ({ ...t, where: "backlog" })),
   ];
   const all = oldAndStale(tickets, { staleDays: cfg.staleDays ?? 30, oldDays: cfg.oldDays ?? 90 });
-  const counts = { all: all.length, backlog: all.filter((t) => t.where === "backlog").length, sprint: all.filter((t) => t.where === "sprint").length };
-  const list = osWhere === "all" ? all : all.filter((t) => t.where === osWhere);
-  const tabs = [["all", "All"], ["backlog", "Backlog"], ["sprint", "Sprint"]]
+  const counts = { all: all.length, backlog: all.filter((t) => t.where === "backlog").length, sprint: all.filter((t) => t.where === "sprint").length, nothing: all.filter((t) => !t.ladder).length };
+  const list = osWhere === "all" ? all : osWhere === "nothing" ? all.filter((t) => !t.ladder) : all.filter((t) => t.where === osWhere);
+  const tabs = [["all", "All"], ["backlog", "Backlog"], ["sprint", "Sprint"], ["nothing", "Ladders up to nothing"]]
     .map(([id, label]) => `<button type="button" class="ghost dod-window${id === osWhere ? " on" : ""}" data-os-where="${id}">${label} <span class="meta">${counts[id]}</span></button>`)
     .join("");
   const rows = list
@@ -2822,15 +2825,16 @@ function oldStaleHtml() {
         <td>${esc(t.where)}<br><span class="meta">${esc(t.status ?? "")}</span></td>
         <td>${p ? `<span class="chip${p === "urgent" ? " bad" : p === "high" ? " warn" : ""}">${esc(PRIO_LABEL[p] ?? p)}</span>` : "—"}</td>
         <td>${names.length ? initialsHtml(names) : "nobody"}</td>
+        <td class="wrap">${t.ladder === "tactic" ? esc(t.leadershipPriority?.label ?? "tactic") : t.ladder === "rock" ? esc(t.bigSwing?.label ?? "rock") : t.ladder === "bau" ? '<span class="meta">BAU</span>' : '<span class="chip bad">nothing</span>'}</td>
         <td><strong>${esc(t.idleDays)}</strong></td>
         <td>${esc(t.ageDays ?? "—")}</td>
         <td>${controls}</td></tr>`;
     })
     .join("");
   return `<details class="section" open><summary><h2>Old and stale</h2><span class="sec-count">${esc(all.length)}</span></summary>
-    <p class="sub">Open tickets nobody has touched in ${esc(cfg.staleDays ?? 30)}+ days, or created ${esc(cfg.oldDays ?? 90)}+ days ago, untouched longest first. Close what will not happen; give the rest a priority and a nudge.</p>
+    <p class="sub">Open tickets nobody has touched in ${esc(cfg.staleDays ?? 30)}+ days, or created ${esc(cfg.oldDays ?? 90)}+ days ago, untouched longest first. Close what will not happen, starting with what ladders up to no rock or tactic; give the rest a priority and a nudge.</p>
     <div class="dod-windows" role="tablist" aria-label="Where">${tabs}</div>
-    ${list.length ? `<div class="scroll"><table><thead><tr><th>Ticket</th><th>Where</th><th>Priority</th><th>Who</th><th>Untouched (days)</th><th>Age (days)</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="sub">Nothing old or stale here.</p>`}
+    ${list.length ? `<div class="scroll"><table><thead><tr><th>Ticket</th><th>Where</th><th>Priority</th><th>Who</th><th>Ladders up to</th><th>Untouched (days)</th><th>Age (days)</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="sub">Nothing old or stale here.</p>`}
   </details>`;
 }
 
@@ -2860,11 +2864,12 @@ async function bfSave(id, field, value, el) {
       if (field === "assignee") t.assignees = [...(t.assignees ?? []), { id: String(value), username: body.value }];
       const pick = (list) => (list ?? []).find((o) => String(o.id) === String(value));
       if (field === "rock") t.bigSwing = { optionId: String(value), label: pick(opts.rock)?.label ?? body.value };
+      if (field === "tactic") t.leadershipPriority = { optionId: String(value), label: pick(opts.tactic)?.label ?? body.value };
       if (field === "ready") t.readyToStart = { optionId: String(value), label: pick(opts.readyToStart)?.label ?? body.value };
       if (field === "category") t.taskCategory = { optionId: String(value), label: pick(opts.taskCategory)?.label ?? body.value };
       if (field === "ready") t.ready = String(t.readyToStart.label ?? "").toLowerCase() === "ready";
     }
-    const what = field === "close" ? "closed" : field === "due" ? `due ${new Date(body.value).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}` : `${field === "rock" ? "ECOM ROCK" : field === "ready" ? "Ready to Start" : field === "category" ? "Task Category" : field} → ${PRIO_LABEL[body.value] ?? body.value}`;
+    const what = field === "close" ? "closed" : field === "due" ? `due ${new Date(body.value).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}` : `${field === "rock" ? "ECOM ROCK" : field === "tactic" ? "ECOM TACTIC" : field === "ready" ? "Ready to Start" : field === "category" ? "Task Category" : field} → ${PRIO_LABEL[body.value] ?? body.value}`;
     bfNote.text = `Saved in ClickUp: "${t?.name ?? id}" ${what}.`;
   } catch (err) {
     bfNote.text = `Not saved: ${err.message}`;

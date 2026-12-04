@@ -7,7 +7,7 @@
 //   due        PUT /task/{id}  { due_date, due_date_time }    a date, today to a year out
 //   assignee   PUT /task/{id}  { assignees: { add: [id] } }   a roster person; only adds
 //   close      PUT /task/{id}  { status: <closeStatus> }      the backlog's closed status
-//   rock | ready | category    POST /task/{id}/field/{fieldId} { value: optionId }
+//   rock | tactic | ready | category   POST /task/{id}/field/{fieldId} { value: optionId }
 //                              an option the field has, as the readout read it
 //
 // Every write is recorded under clickup/writes/.
@@ -23,11 +23,12 @@ export class BacklogWriteError extends Error {
 }
 
 const PRIORITY = { urgent: 1, high: 2, normal: 3, low: 4 };
-const DROPDOWN = { rock: "rock", ready: "readyToStart", category: "taskCategory" };
+const DROPDOWN = { rock: "rock", tactic: "tactic", ready: "readyToStart", category: "taskCategory" };
 export const BACKLOG_FIELDS = ["priority", "due", "assignee", "close", ...Object.keys(DROPDOWN)];
 
 function dropdownFieldId(config, report, field) {
   if (field === "rock") return config.clickup.customFields?.bigSwing?.id ?? null;
+  if (field === "tactic") return config.clickup.customFields?.leadershipPriority?.id ?? null;
   if (field === "ready") return config.clickup.customFields?.readyToStart?.id ?? null;
   if (field === "category") return config.clickup.customFields?.taskCategory?.id ?? null;
   return null;
@@ -92,7 +93,7 @@ export async function setBacklogField({ config, store, logger, token, taskId, fi
     url = `${cu.apiBase}/task/${id}/field/${fieldId}`;
     method = "POST";
     body = { value: option.id };
-    const current = field === "rock" ? task.bigSwing : field === "ready" ? task.readyToStart : task.taskCategory;
+    const current = field === "rock" ? task.bigSwing : field === "tactic" ? task.leadershipPriority : field === "ready" ? task.readyToStart : task.taskCategory;
     from = current?.label ?? null;
     to = option.label;
   }

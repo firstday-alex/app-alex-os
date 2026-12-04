@@ -33,6 +33,18 @@ export function missingFields(t) {
   return out;
 }
 
+/**
+ * What a ticket ladders up to (Alex, 2026-12-03: "if it doesn't ladder up to strategy
+ * might be more signal to be low priority or get rid of"): "tactic" when ECOM TACTIC is
+ * set, else "rock" when ECOM ROCK is a rock, "bau" when ECOM ROCK is Business as usual,
+ * and null when neither field is set.
+ */
+export function laddersUp(t) {
+  if (t.leadershipPriority?.optionId) return "tactic";
+  if (!t.bigSwing?.optionId) return null;
+  return /\bbau\b|business as usual/i.test(String(t.bigSwing.label ?? "")) ? "bau" : "rock";
+}
+
 /** A request still to triage: marked New Request, or carrying a request tag. */
 export function isRequest(t, settings = {}) {
   const labels = (settings.requestReadyLabels ?? ["New Request"]).map(norm);
@@ -97,6 +109,11 @@ export function backlogCleanup(items, opts = {}) {
   }
   overCap.sort((a, b) => b.over - a.over || a.person.name.localeCompare(b.person.name));
 
+  // Above Low and laddering up to nothing: set a ROCK or TACTIC, or it is Low.
+  const offStrategy = open
+    .filter((t) => ["urgent", "high", "normal"].includes(prio(t)) && !laddersUp(t) && !requests.includes(t))
+    .sort((a, b) => PRIORITIES.indexOf(prio(a)) - PRIORITIES.indexOf(prio(b)) || (a.dateUpdated ?? 0) - (b.dateUpdated ?? 0));
+
   const missing = open
     .map((t) => ({ ...t, missing: missingFields(t) }))
     .filter((t) => t.missing.length)
@@ -106,7 +123,9 @@ export function backlogCleanup(items, opts = {}) {
     .filter((t) => (prio(t) ?? "low") === "low" && !isRequest(t, opts))
     .map((t) => ({ ...t, idleDays: Math.floor((now - (t.dateUpdated ?? t.dateCreated ?? now)) / DAY) }))
     .filter((t) => t.idleDays >= staleDays)
-    .sort((a, b) => b.idleDays - a.idleDays);
+    .map((t) => ({ ...t, ladder: laddersUp(t) }))
+    // Laddering up to nothing first: the clearest to close.
+    .sort((a, b) => Number(Boolean(a.ladder)) - Number(Boolean(b.ladder)) || b.idleDays - a.idleDays);
 
   const complete = open.filter((t) => !missingFields(t).length).length;
   const byLevel = Object.fromEntries([...PRIORITIES, "none"].map((p) => [p, open.filter((t) => (prio(t) ?? "none") === p).length]));
@@ -120,11 +139,12 @@ export function backlogCleanup(items, opts = {}) {
     requests,
     urgentNoDate,
     noPriority,
+    offStrategy,
     overCap,
     missing,
     stale,
     /** How many things there are to do, for the section's count. */
-    todo: requests.length + urgentNoDate.length + noPriority.length + overCap.reduce((n, g) => n + g.over, 0) + missing.length + stale.length,
+    todo: requests.length + urgentNoDate.length + noPriority.length + offStrategy.length + overCap.reduce((n, g) => n + g.over, 0) + missing.length + stale.length,
   };
 }
 
@@ -144,7 +164,7 @@ export function oldAndStale(tickets, { staleDays = 30, oldDays = 90, now = Date.
       const idleDays = Math.floor((now - (t.dateUpdated ?? t.dateCreated ?? now)) / DAY);
       const ageDays = t.dateCreated ? Math.floor((now - t.dateCreated) / DAY) : null;
       const why = [idleDays >= staleDays ? "stale" : null, ageDays != null && ageDays >= oldDays ? "old" : null].filter(Boolean);
-      return { ...t, idleDays, ageDays, why };
+      return { ...t, idleDays, ageDays, why, ladder: laddersUp(t) };
     })
     .filter((t) => t.why.length)
     .sort((a, b) => b.idleDays - a.idleDays || (b.ageDays ?? 0) - (a.ageDays ?? 0));

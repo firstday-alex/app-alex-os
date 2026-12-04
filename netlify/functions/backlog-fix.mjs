@@ -2,7 +2,7 @@
 //
 //   POST /backlog-fix   { taskId, field, value }
 //
-// field is priority, due, assignee, close, rock, ready or category. Narrow on purpose:
+// field is priority, due, assignee, close, rock, tactic, ready or category. Narrow on purpose:
 // only open tickets on the backlog the latest readout holds, only values the field has.
 // Every write is recorded under clickup/writes/. See src/send/clickup-backlog.js.
 

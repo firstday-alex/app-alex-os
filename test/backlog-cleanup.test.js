@@ -156,3 +156,38 @@ test("old and stale: open tickets untouched 30+ days or created 90+ days ago, un
   assert.deepEqual(list.map((t) => [t.id, t.why]), [["c", ["stale", "old"]], ["a", ["stale"]], ["b", ["old"]]]);
   assert.equal(list[0].idleDays, 95);
 });
+
+test("ladders up: TACTIC, else a rock, else BAU, else nothing; above Low with nothing is flagged", async () => {
+  const { laddersUp } = await import("../public/backlog-cleanup.js");
+  assert.equal(laddersUp({ leadershipPriority: { optionId: "t" } }), "tactic");
+  assert.equal(laddersUp({ bigSwing: { optionId: "r", label: "Upsells" } }), "rock");
+  assert.equal(laddersUp({ bigSwing: { optionId: "b", label: "Business as usual" } }), "bau");
+  assert.equal(laddersUp({}), null);
+  const c = backlogCleanup(
+    [
+      t("high-none", "high", { bigSwing: null }),
+      t("low-none", "low", { bigSwing: null }),
+      t("normal-bau", "normal", { bigSwing: { optionId: "b", label: "Business as usual" } }),
+      t("req-none", "high", { bigSwing: null, tags: ["outside-request"] }),
+      t("stale-rock", "low", { dateUpdated: now - 90 * DAY }),
+      t("stale-none", "low", { bigSwing: null, dateUpdated: now - 70 * DAY }),
+    ],
+    { now },
+  );
+  assert.deepEqual(c.offStrategy.map((x) => x.id), ["high-none"], "Low is fine, BAU is BAU, requests are triaged first");
+  assert.deepEqual(c.stale.map((x) => x.id), ["stale-none", "stale-rock"], "laddering up to nothing goes first");
+});
+
+test("the TACTIC field can be set on a backlog ticket", async () => {
+  const cfg = { ...config, clickup: { ...config.clickup, customFields: { ...config.clickup.customFields, leadershipPriority: { id: "F_TAC" } } } };
+  const rep = { detail: { backlog: { ...report.detail.backlog, options: { ...report.detail.backlog.options, tactic: [{ id: "opt-t", label: "Lead Quiz" }] } } } };
+  const calls = [];
+  const store = { getLatestReport: async () => rep, backend: { set: async () => {} } };
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) });
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const out = await setBacklogField({ config: cfg, store, token: "pk", taskId: "b1", field: "tactic", value: "opt-t", fetchImpl, now: new Date(now) });
+  assert.deepEqual(calls, [{ url: "https://api.clickup.com/api/v2/task/b1/field/F_TAC", body: { value: "opt-t" } }]);
+  assert.equal(out.value, "Lead Quiz");
+});

@@ -576,6 +576,7 @@ export async function collectClickUp({ config, token, store, logger, fetchImpl, 
             readyToStart: dropdownOptions(pulled.items, ready?.id),
             taskCategory: dropdownOptions(pulled.items, categoryId),
             rock: dropdownOptions(pulled.items, fieldMap.bigSwing?.id),
+            tactic: dropdownOptions(pulled.items, fieldMap.leadershipPriority?.id),
           }
         : null;
       backlogReady = backlog && ready?.id && ready.readyOptionId ? backlog.filter((t) => t.ready) : null;
