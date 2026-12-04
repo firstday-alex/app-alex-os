@@ -813,7 +813,13 @@ ul.plain { margin: 0; padding-left: 18px; }
 .sb-bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin: 8px 0 12px; }
 .sb-rock { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; margin-bottom: 14px; }
 .sb-rock-head { display: flex; gap: 10px; align-items: center; }
-.sb-rock-head h3 { margin: 0; font-size: 1.05rem; flex: 1; min-width: 0; }
+.sb-rock-head h3 { margin: 0; font-size: 1.05rem; flex: 0 1 auto; min-width: 0; }
+summary.sb-rock-head { cursor: pointer; list-style: none; flex-wrap: wrap; }
+summary.sb-rock-head::-webkit-details-marker { display: none; }
+summary.sb-rock-head::before { content: "▸"; color: var(--muted); }
+details.sb-rock[open] > summary.sb-rock-head::before { content: "▾"; }
+.sb-rock-sum { flex: 1; min-width: 0; }
+details.sb-rock:not([open]) { padding-bottom: 12px; }
 .sb-rock-meta { margin: 4px 0 0; }
 .sb-ms { margin: 6px 0 0; }
 .sb-ms ul { margin: 4px 0 4px 4px; }

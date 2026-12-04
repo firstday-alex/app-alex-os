@@ -5165,6 +5165,13 @@ function namesChecklist(data) {
 }
 
 let nmOpen = false;
+/** The rocks opened on the Rocks page, kept across re-renders until the page reloads. */
+const sbOpen = new Set();
+document.addEventListener("toggle", (event) => {
+  const el = event.target;
+  if (!el?.matches?.("[data-sb-rock]")) return;
+  el.open ? sbOpen.add(el.dataset.sbRock) : sbOpen.delete(el.dataset.sbRock);
+}, true);
 document.addEventListener("toggle", (event) => {
   if (event.target?.matches?.("[data-nm-box]")) nmOpen = event.target.open;
 }, true);
@@ -5426,12 +5433,17 @@ function supabaseRocksHtml(rocks, { ticketsFor, peopleById, swingById }) {
       : "";
 
     const ownerText = r.bau ? "business as usual" : first(r.owner) ? `owner ${first(r.owner)}` : '<span class="bad">no owner</span>';
-    return `<section class="sb-rock" id="rock-${esc(r.id)}">
-      <div class="sb-rock-head">
+    // Folded to one line to start (Alex, 2026-12-03): status, name, and what is under it.
+    const nSprint = tagged.filter((x) => x.where === "sprint").length;
+    const nBacklog = tagged.length - nSprint;
+    const folded = `${esc(plural(open.length, "tactic", "tactics"))} · ${esc(nSprint)} on the sprint · ${esc(nBacklog)} in the backlog`;
+    return `<details class="sb-rock" id="rock-${esc(r.id)}" data-sb-rock="${esc(r.id)}"${sbOpen.has(String(r.id)) ? " open" : ""}>
+      <summary class="sb-rock-head">
         <span class="sig ${esc(tone)}">${esc(label)}</span>
         <h3>${esc(r.title)}</h3>
+        <span class="meta sb-rock-sum">${folded}</span>
         <button type="button" class="ghost sm" data-open="${esc(r.id)}">Details</button>
-      </div>
+      </summary>
       <p class="meta sb-rock-meta">${ownerText}${r.checkInDate ? ` · checked in ${esc(shortDate(r.checkInDate))}` : ""}${
         r.kpi ? ` · <span title="${esc(r.kpi)}">done when: ${esc(r.kpi.length > 90 ? `${r.kpi.slice(0, 90)}…` : r.kpi)}</span>` : ""
       }</p>
@@ -5440,7 +5452,7 @@ function supabaseRocksHtml(rocks, { ticketsFor, peopleById, swingById }) {
       ${open.length ? `<ul class="plain sb-tactics">${open.map((t) => tacticRow(t, forTactic(t))).join("")}</ul>` : '<p class="meta sb-rock-meta">No open tactics under this rock.</p>'}
       ${onRock.length ? `<div class="sb-onrock"><p class="meta">On the rock directly (${esc(onRock.length)})</p>${ticketList(onRock)}</div>` : ""}
       ${done.length ? `<p class="meta sb-rock-meta">Done tactics: ${esc(done.map((x) => x.title).join(", "))}</p>` : ""}
-    </section>`;
+    </details>`;
   };
 
   const ordered = [...rocks.filter((r) => !r.bau), ...rocks.filter((r) => r.bau)];
@@ -6236,6 +6248,7 @@ document.addEventListener("click", (event) => {
   // Clicking a link in a row opens the link, not the editor.
   if (event.target.closest("[data-stop]")) return;
   const open = event.target.closest("[data-open]");
+  if (open && open.closest("summary")) event.preventDefault();
   if (open) return openRock(open.dataset.open);
 });
 // The info popover on a metric tile. Click rather than hover only, so it works on touch.
