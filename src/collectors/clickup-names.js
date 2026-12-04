@@ -56,7 +56,11 @@ export function linkByName(rocks, { rockOptions = [], tacticOptions = [] } = {})
     rocks: linked,
     names: {
       staleRockOptions: stale(rockOptions, usedRock),
-      staleTacticOptions: stale(tacticOptions, usedTactic),
+      // ECOM TACTIC was remade fresh on 2026-12-03, so an option no open tactic names was
+      // added on purpose (Landing Page Intake, BAU Campaign, Bug, Shipping Rates): a
+      // business-as-usual bucket, not an old value to rename.
+      staleTacticOptions: [],
+      bauTacticOptions: stale(tacticOptions, usedTactic),
       rocksUnmatched: linked.filter((r) => !r.bau && !r.rockMatch).map((r) => r.title),
       tacticsUnmatched: linked.flatMap((r) => (r.tactics ?? []).filter((t) => t.status !== "done" && !t.tacticMatch).map((t) => ({ rock: r.title, title: t.title }))),
     },

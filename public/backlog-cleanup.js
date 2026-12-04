@@ -44,9 +44,13 @@ export function missingFields(t, settings = {}) {
  * set, else "rock" when ECOM ROCK is a rock, "bau" when ECOM ROCK is Business as usual,
  * and null when neither field is set.
  */
-export function laddersUp(t) {
-  if (t.leadershipPriority?.optionId) return "tactic";
-  if (!t.bigSwing?.optionId) return null;
+export function laddersUp(t, strategicTacticIds = null) {
+  const tactic = t.leadershipPriority?.optionId == null ? null : String(t.leadershipPriority.optionId);
+  // Only a TACTIC that names a standup tactic is strategy. The others (Bug, BAU Campaign,
+  // Shipping Rates, Landing Page Intake) are business-as-usual buckets.
+  const strategic = tactic && (!strategicTacticIds || strategicTacticIds.has(tactic));
+  if (strategic) return "tactic";
+  if (!t.bigSwing?.optionId) return tactic ? "bau" : null;
   return /\bbau\b|business as usual/i.test(String(t.bigSwing.label ?? "")) ? "bau" : "rock";
 }
 
@@ -125,7 +129,7 @@ export function backlogCleanup(items, opts = {}) {
 
   // Above Low and laddering up to nothing: set a ROCK or TACTIC, or it is Low.
   const offStrategy = open
-    .filter((t) => ["urgent", "high", "normal"].includes(prio(t)) && !laddersUp(t) && !requests.includes(t))
+    .filter((t) => ["urgent", "high", "normal"].includes(prio(t)) && !laddersUp(t, opts.strategicTacticIds) && !requests.includes(t))
     .sort((a, b) => PRIORITIES.indexOf(prio(a)) - PRIORITIES.indexOf(prio(b)) || (a.dateUpdated ?? 0) - (b.dateUpdated ?? 0));
 
   const missing = open
@@ -137,7 +141,7 @@ export function backlogCleanup(items, opts = {}) {
     .filter((t) => (prio(t) ?? "low") === "low" && !needsTriage(t, opts))
     .map((t) => ({ ...t, idleDays: Math.floor((now - (t.dateUpdated ?? t.dateCreated ?? now)) / DAY) }))
     .filter((t) => t.idleDays >= staleDays)
-    .map((t) => ({ ...t, ladder: laddersUp(t) }))
+    .map((t) => ({ ...t, ladder: laddersUp(t, opts.strategicTacticIds) }))
     // Laddering up to nothing first: the clearest to close.
     .sort((a, b) => Number(Boolean(a.ladder)) - Number(Boolean(b.ladder)) || b.idleDays - a.idleDays);
 
@@ -170,7 +174,7 @@ export function backlogCleanup(items, opts = {}) {
  *
  * @param tickets  [{ ...task, where: "sprint" | "backlog" }]
  */
-export function oldAndStale(tickets, { staleDays = 30, oldDays = 90, now = Date.now() } = {}) {
+export function oldAndStale(tickets, { staleDays = 30, oldDays = 90, now = Date.now(), strategicTacticIds = null } = {}) {
   const seen = new Set();
   return (tickets ?? [])
     .filter((t) => t.bucket !== "done" && !t.archived && !t.closed && !seen.has(String(t.id)) && seen.add(String(t.id)))
@@ -178,7 +182,7 @@ export function oldAndStale(tickets, { staleDays = 30, oldDays = 90, now = Date.
       const idleDays = Math.floor((now - (t.dateUpdated ?? t.dateCreated ?? now)) / DAY);
       const ageDays = t.dateCreated ? Math.floor((now - t.dateCreated) / DAY) : null;
       const why = [idleDays >= staleDays ? "stale" : null, ageDays != null && ageDays >= oldDays ? "old" : null].filter(Boolean);
-      return { ...t, idleDays, ageDays, why, ladder: laddersUp(t) };
+      return { ...t, idleDays, ageDays, why, ladder: laddersUp(t, strategicTacticIds) };
     })
     .filter((t) => t.why.length)
     .sort((a, b) => b.idleDays - a.idleDays || (b.ageDays ?? 0) - (a.ageDays ?? 0));

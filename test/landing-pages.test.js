@@ -40,3 +40,8 @@ test("tests that mention an LP are not suggested", () => {
   const out = landingPages([{ id: "x", where: "backlog", bucket: "notStarted", name: "[TEST LAUNCH] /pages/all-in-1-bundle", taskCategory: { label: "AB Test Launch" } }]);
   assert.equal(out.suggest.length, 0);
 });
+
+test("TACTIC = Landing Page Intake under another category is suggested", () => {
+  const out = landingPages([{ id: "y", where: "backlog", bucket: "notStarted", name: "Partner page for Acme", taskCategory: { label: "Design" }, leadershipPriority: { label: "Landing Page Intake" } }]);
+  assert.deepEqual(out.suggest.map((x) => x.id), ["y"]);
+});

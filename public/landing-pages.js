@@ -31,6 +31,9 @@ export function landingPages(tickets, { categoryLabel = "Landing Page", requestT
     outside: lps.filter((t) => t.outside).length,
     byRequestor: [...byRequestor.entries()].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count })),
     // A test that mentions an LP is a test: those categories are not suggested.
-    suggest: open.filter((t) => !isLp(t) && looksLikeLandingPage(t.name) && !notSuggested.map(norm).includes(norm(t.taskCategory?.label))).map(shape),
+    // ECOM TACTIC = Landing Page Intake is an LP too (Alex added it 2026-12-03).
+    suggest: open
+      .filter((t) => !isLp(t) && (looksLikeLandingPage(t.name) || /landing page/i.test(String(t.leadershipPriority?.label ?? ""))) && !notSuggested.map(norm).includes(norm(t.taskCategory?.label)))
+      .map(shape),
   };
 }

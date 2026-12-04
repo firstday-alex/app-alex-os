@@ -33,7 +33,8 @@ test("rocks and open tactics link to the ClickUp values that name them; the rest
   assert.deepEqual(names.rocksUnmatched, ["Mobile App"], "a BAU rock is not expected to have a ROCK value");
   assert.deepEqual(names.tacticsUnmatched, [{ rock: "Mobile App", title: "App store listing" }]);
   assert.deepEqual(names.staleRockOptions.map((o) => o.label), ["Quiz"], "BAU is expected work, not stale; Quiz is only hand-linked, not named");
-  assert.deepEqual(names.staleTacticOptions.map((o) => o.label), ["CVR"]);
+  assert.deepEqual(names.staleTacticOptions, [], "TACTIC options no tactic names are BAU buckets, not stale");
+  assert.deepEqual(names.bauTacticOptions.map((o) => o.label), ["CVR"]);
 });
 
 test("a ticket with only a TACTIC set reaches its rock", () => {

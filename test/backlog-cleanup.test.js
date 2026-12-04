@@ -202,3 +202,12 @@ test("a request with a priority and an owner is triaged, whatever its tag or Rea
   assert.equal(c.requests.length, 0);
   assert.deepEqual(c.missing.map((x) => [x.id, x.missing]), [["school", ["ready"]]], "New Request left in Ready to Start shows as a field to set");
 });
+
+test("a TACTIC that names no standup tactic (Bug, BAU Campaign) is business as usual, not strategy", async () => {
+  const { laddersUp } = await import("../public/backlog-cleanup.js");
+  const strategic = new Set(["t-quiz"]);
+  assert.equal(laddersUp({ leadershipPriority: { optionId: "t-quiz" } }, strategic), "tactic");
+  assert.equal(laddersUp({ leadershipPriority: { optionId: "t-bug", label: "Bug" } }, strategic), "bau");
+  assert.equal(laddersUp({ leadershipPriority: { optionId: "t-bug" }, bigSwing: { optionId: "r", label: "Upsells" } }, strategic), "rock");
+  assert.equal(laddersUp({ leadershipPriority: { optionId: "t-bug" } }), "tactic", "without the standup list, any TACTIC counts");
+});

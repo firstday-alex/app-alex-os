@@ -2728,6 +2728,12 @@ function backlogLine(t) {
    one field to ClickUp through /backlog-fix. */
 
 const bfNote = { text: "", error: false };
+/** The ECOM TACTIC options that name a standup tactic: only these count as strategy. Null when unknown. */
+function strategicTacticIds() {
+  const queue = state.report?.detail?.leadership?.queue;
+  if (!queue) return null;
+  return new Set(queue.flatMap((r) => (r.clickupTacticOptionIds ?? []).map(String)));
+}
 const bfShowAll = new Set();
 const PRIO_LABEL = { urgent: "Urgent", high: "High", normal: "Normal", low: "Low" };
 
@@ -2780,7 +2786,7 @@ function bfBlock(key, sev, title, why, rows) {
 
 function cleanupHtml(info) {
   const cfg = state.report?.detail?.backlogCleanupSettings ?? {};
-  const c = backlogCleanup(info.items, { ...cfg, nameOf: (u) => u.username ?? String(u.id) });
+  const c = backlogCleanup(info.items, { ...cfg, strategicTacticIds: strategicTacticIds(), nameOf: (u) => u.username ?? String(u.id) });
   if (!c.total) return "";
   const lv = c.byLevel;
   const mix = ["urgent", "high", "normal", "low"].map((p) => `${PRIO_LABEL[p]} ${lv[p]}`).join(" · ") + (lv.none ? ` · no priority ${lv.none}` : "");
@@ -2827,7 +2833,7 @@ function oldStaleHtml() {
     ...(d.clickup?.tasks ?? []).map((t) => ({ ...t, where: "sprint" })),
     ...(d.backlog?.items ?? []).map((t) => ({ ...t, where: "backlog" })),
   ];
-  const all = oldAndStale(tickets, { staleDays: cfg.staleDays ?? 30, oldDays: cfg.oldDays ?? 90 });
+  const all = oldAndStale(tickets, { staleDays: cfg.staleDays ?? 30, oldDays: cfg.oldDays ?? 90, strategicTacticIds: strategicTacticIds() });
   const counts = { all: all.length, backlog: all.filter((t) => t.where === "backlog").length, sprint: all.filter((t) => t.where === "sprint").length, nothing: all.filter((t) => !t.ladder).length };
   const list = osWhere === "all" ? all : osWhere === "nothing" ? all.filter((t) => !t.ladder) : all.filter((t) => t.where === osWhere);
   const tabs = [["all", "All"], ["backlog", "Backlog"], ["sprint", "Sprint"], ["nothing", "Ladders up to nothing"]]
@@ -5203,6 +5209,7 @@ function renderNames(data) {
       )
       .join("")}</ul>
     ${n.staleRockOptions.length ? `<p class="nm-head">Old ROCK values in ClickUp <span class="meta">name no rock: rename or remove</span></p><p class="nm-chips">${n.staleRockOptions.map((o) => `<span class="chip">${esc(o.label)}</span>`).join(" ")}</p>` : ""}
+    ${(n.bauTacticOptions ?? []).length ? `<p class="nm-head">Other TACTIC values in ClickUp <span class="meta">not in the standup: business-as-usual buckets, nothing to fix</span></p><p class="nm-chips">${n.bauTacticOptions.map((o) => `<span class="chip">${esc(o.label)}</span>`).join(" ")}</p>` : ""}
     ${n.staleTacticOptions.length ? `<p class="nm-head">Old TACTIC values in ClickUp <span class="meta">name no open tactic: rename or remove</span></p><p class="nm-chips">${n.staleTacticOptions.map((o) => `<span class="chip">${esc(o.label)}</span>`).join(" ")}</p>` : ""}
   </details>`;
 }
