@@ -8958,10 +8958,12 @@ function pageCodesHtml(d) {
     .map((r, i) => {
       const unseen = (r.pages ?? []).filter((x) => x && !x.endsWith("*") && traffic.length && !sessionsOf.has(x));
       return `<tr data-pc-row="${i}">
-        <td><input class="pc-in" data-pc-field="code" value="${esc(r.code ?? "")}" placeholder="TDK-PDP" size="14"></td>
-        <td><textarea class="pc-in" data-pc-field="pages" rows="${Math.max(1, Math.min(6, (r.pages ?? []).length))}" placeholder="/products/teens-kickstart-vitamin" ${r.layer ? "disabled" : ""}>${esc((r.pages ?? []).join("\n"))}</textarea>
+        <td><input class="pc-in" data-pc-field="code" value="${esc(r.code ?? "")}" placeholder="e.g. TDK-PDP" size="14"></td>
+        <td>${r.layer
+          ? `<span class="meta">${r.layer === "checkout" ? "Checkout and shipping, which every order passes through." : "Every page (site-wide). No paths needed."}</span>`
+          : `<textarea class="pc-in" data-pc-field="pages" rows="${Math.max(1, Math.min(6, (r.pages ?? []).length))}" placeholder="one path per line, e.g. /products/…">${esc((r.pages ?? []).join("\n"))}</textarea>`}
           ${unseen.length ? `<br><span class="meta">no traffic in ${esc(pc.days ?? 28)} days: ${esc(unseen.join(", "))}</span>` : ""}</td>
-        <td><select class="pc-in" data-pc-field="layer"><option value=""${r.layer ? "" : " selected"}>pages</option><option value="sitewide"${r.layer === "sitewide" ? " selected" : ""}>every page</option><option value="checkout"${r.layer === "checkout" ? " selected" : ""}>checkout</option></select></td>
+        <td><select class="pc-in" data-pc-field="layer"><option value=""${r.layer ? "" : " selected"}>the pages listed</option><option value="sitewide"${r.layer === "sitewide" ? " selected" : ""}>every page</option><option value="checkout"${r.layer === "checkout" ? " selected" : ""}>checkout</option></select></td>
         <td><input class="pc-in" data-pc-field="note" value="${esc(r.note ?? "")}" placeholder="what it is" size="28"></td>
         <td><button type="button" class="ghost sm" data-pc-del="${i}" title="Remove this row">Remove</button></td></tr>`;
     })
