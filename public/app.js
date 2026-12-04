@@ -5164,6 +5164,11 @@ function namesChecklist(data) {
   return lines.join("\n");
 }
 
+let nmOpen = false;
+document.addEventListener("toggle", (event) => {
+  if (event.target?.matches?.("[data-nm-box]")) nmOpen = event.target.open;
+}, true);
+
 function renderNames(data) {
   const host = $("rocks-names");
   if (!host) return;
@@ -5179,7 +5184,8 @@ function renderNames(data) {
   const todo = rocks.length - rocksOk + tactics.length - tacticsOk + n.staleRockOptions.length + n.staleTacticOptions.length;
   const mark = (m) => (m ? (m.match === "exact" ? `<span class="nm-ok">✓</span>` : `<span class="nm-close">≈</span>`) : `<span class="nm-bad">✗</span>`);
   const said = (m, kind) => (m ? (m.match === "exact" ? "" : ` <span class="meta">close: "${esc(m.label)}", rename to match</span>`) : ` <span class="meta">no ${kind} value names it</span>`);
-  host.innerHTML = `<details class="nm-box"${todo ? " open" : ""}>
+  // Starts collapsed (Alex, 2026-12-03); stays open once opened, until the page reloads.
+  host.innerHTML = `<details class="nm-box" data-nm-box${nmOpen ? " open" : ""}>
     <summary><strong>ClickUp ROCK and TACTIC vs the standup</strong> <span class="meta">${rocksOk} of ${rocks.length} rocks and ${tacticsOk} of ${tactics.length} open tactics match exactly${todo ? ` · ${todo} to fix in ClickUp` : ""}</span></summary>
     <p class="sub">Tickets reach a rock through a ROCK value with the rock's name, or a TACTIC value with one of its tactic's names. Rename the values in ClickUp to match these exactly; this updates on the next load.</p>
     <div class="bar"><button type="button" class="ghost sm" id="nm-copy">Copy as a checklist</button><span class="meta" id="nm-note"></span></div>
