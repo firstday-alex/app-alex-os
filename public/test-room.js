@@ -98,6 +98,20 @@ export function codesFromRows(rows) {
 }
 
 /**
+ * Tags that name a layer whatever the table holds (Alex, 2026-12-04: "[Checkout] ... should
+ * also support [ALL] or [All] or [*]"). A row in the table with the same code wins.
+ */
+export const LAYER_WORDS = {
+  ALL: { layer: "sitewide" },
+  "*": { layer: "sitewide" },
+  "ALL-PAGES": { layer: "sitewide" },
+  SITEWIDE: { layer: "sitewide" },
+  "SITE-WIDE": { layer: "sitewide" },
+  CHECKOUT: { layer: "checkout" },
+  SHIPPING: { layer: "checkout" },
+};
+
+/**
  * The pages a code means, from the lookup table (config intelligems.pageCodes; Alex,
  * 2026-12-04: "a lookup table of acronyms ... [TDK-PDP] ... which also can be used in the
  * ClickUp field for targeting"). Reads Intelligems bracket tags and 🧪 Test Targeting alike:
@@ -112,7 +126,7 @@ export function resolveCode(text, codes, knownPaths = []) {
   if (!codes || !String(text ?? "").trim()) return null;
   const key = String(text).trim().toUpperCase().replace(/[\s_]+/g, "-").replace(/-+/g, "-").replace(/^BROAD-(?!PDP$)/, "");
   const groups = codes.groups ?? {};
-  const g = groups[key] ?? groups[String(text).trim().toUpperCase().replace(/\s+/g, "-")];
+  const g = groups[key] ?? groups[String(text).trim().toUpperCase().replace(/\s+/g, "-")] ?? LAYER_WORDS[key];
   if (g) return g.layer ? { rules: [], layer: g.layer } : { rules: g.pages ?? [], layer: null };
   const parts = key.split("-").filter(Boolean);
   const surfaces = codes.surfaces ?? {};
@@ -138,6 +152,16 @@ export function resolveCode(text, codes, knownPaths = []) {
     for (const path of new Set(paths)) rules.push({ path, match: "equals" });
   }
   return { rules, layer: null };
+}
+
+/**
+ * A live test's place, with its name's say: Intelligems reads a test with no page rules as
+ * site-wide, but "[Checkout] ..." in its name says it runs at checkout. Page rules always win.
+ */
+export function withNameTag(name, where, codes = null) {
+  if (!where || where.scope !== "sitewide") return where;
+  const tags = [...String(name ?? "").matchAll(/\[([^\]]+)\]/g)].map((m) => resolveCode(m[1], codes ?? {})?.layer).filter(Boolean);
+  return tags.includes("checkout") && !tags.includes("sitewide") ? { ...where, scope: "checkout" } : where;
 }
 
 /**
@@ -191,7 +215,7 @@ export function testRoom(traffic, tests, opts = {}) {
   const testsLoaded = Array.isArray(tests);
   const queue = opts.queue ?? [];
   const knownPaths = rows.map((r) => r.path);
-  const live = (tests ?? []).map((t) => ({ name: t.name, url: t.consoleUrl ?? null, where: t.experienceDiff?.where ?? null }));
+  const live = (tests ?? []).map((t) => ({ name: t.name, url: t.consoleUrl ?? null, where: withNameTag(t.name, t.experienceDiff?.where ?? null, opts.codes) }));
 
   const totalSessions = rows.reduce((n, r) => n + (r.sessions ?? 0), 0);
   const totalCheckouts = rows.reduce((n, r) => n + (r.checkouts ?? 0), 0);

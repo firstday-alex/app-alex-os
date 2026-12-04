@@ -14,7 +14,7 @@
 // orders per arm): when each test will pass it, and which will not pass it inside the
 // longest a test should run (maxDays). Pure; the page renders what this returns.
 
-import { targetMatches, resolveCode } from "./test-room.js";
+import { targetMatches, resolveCode, withNameTag } from "./test-room.js";
 
 const DAY = 86_400_000;
 const STOP = new Set(["test", "tests", "launch", "queue", "dev", "lp", "build", "exp", "design", "plan", "bug", "ab", "offer", "the", "and", "vs", "v1", "v2", "v3", "v4", "new", "page", "pages", "products", "with", "for", "on", "of", "a", "to", "us", "online", "store", "site", "wide", "sitewide"]);
@@ -97,7 +97,7 @@ export function testCapacity(tests, queue = [], opts = {}) {
   const soonDays = opts.soonDays ?? 3;
 
   const live = (tests ?? []).map((t) => {
-    const where = t.experienceDiff?.where ?? { scope: "sitewide", pages: [], device: null };
+    const where = withNameTag(t.name, t.experienceDiff?.where ?? { scope: "sitewide", pages: [], device: null }, opts.codes);
     return {
       id: t.id,
       name: t.name,
@@ -168,7 +168,7 @@ export function testCapacity(tests, queue = [], opts = {}) {
     const pieces = aim ? aim.split(/[,;\]\[]+/).map((x) => x.trim()).filter(Boolean) : [];
     const known = Boolean(aim) && (/\/(pages|products|collections)\//i.test(aim) || pieces.some((x) => resolveCode(x, opts.codes)));
     const hits = live.filter((t) => {
-      const aimed = Boolean(aim) && ([...t.pages.map((x) => x.path), ...t.sends].some((path) => targetMatches(aim, path, opts.codes)) || (t.scope === "sitewide" && pieces.some((x) => resolveCode(x, opts.codes)?.layer === "sitewide")));
+      const aimed = Boolean(aim) && ([...t.pages.map((x) => x.path), ...t.sends].some((path) => targetMatches(aim, path, opts.codes)) || (t.scope !== "pages" && pieces.some((x) => resolveCode(x, opts.codes)?.layer === t.scope)));
       if (aimed || known) return aimed;
       if (paths.some((p) => [...t.pages, ...t.sends.map((x) => ({ path: x, match: "equals" }))].some((tp) => samePage({ path: p, match: "equals" }, tp)))) return true;
       if (bracketTokens(q.name).some((w) => t.words.has(w))) return true;

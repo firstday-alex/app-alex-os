@@ -8970,7 +8970,7 @@ function pageCodesHtml(d) {
     .join("");
   const dirty = pcDirty();
   return `<details class="section" data-pc-box${pc.open ? " open" : ""}><summary><h2>Page codes</h2><span class="sec-count">${esc((pc.draft ?? []).length)}</span></summary>
-    <p class="sub">The codes used in Intelligems test names ([TDK-PDP]) and ClickUp's 🧪 Test Targeting, and the pages each means. Name a row PRODUCT-PDP, -BTS or -SALE (TRMV-PDP) and codes combine: KDE-TDK-PDP is both product pages, TDK alone is all of TDK's. Pages one per line; end with * for every page under it (/products/*). Saved here, used straight away; no deploy.</p>
+    <p class="sub">The codes used in Intelligems test names ([TDK-PDP]) and ClickUp's 🧪 Test Targeting, and the pages each means. Name a row PRODUCT-PDP, -BTS or -SALE (TRMV-PDP) and codes combine: KDE-TDK-PDP is both product pages, TDK alone is all of TDK's. Pages one per line; end with * for every page under it (/products/*). Saved here, used straight away; no deploy. Built in, no row needed: [ALL], [All] or [*] is every page; [Checkout] or [Shipping] is checkout. A row with the same code wins.</p>
     ${pc.note ? `<div class="note${pc.error ? " warn" : ""}">${esc(pc.note)}</div>` : ""}
     <div class="scroll"><table class="pc-table"><thead><tr><th>Code</th><th>Pages</th><th>Covers</th><th>Note</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     <p><button type="button" class="ghost sm" data-pc-add>Add a code</button>

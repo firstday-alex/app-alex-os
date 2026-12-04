@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { testRoom, pageType, targetMatches, resolveCode } from "../public/test-room.js";
+import { testRoom, pageType, targetMatches, resolveCode, withNameTag } from "../public/test-room.js";
 import { testCapacity } from "../public/test-capacity.js";
 import { pageTrafficRows } from "../src/collectors/shopify.js";
 
@@ -140,4 +140,37 @@ test("launch queue: a code in the ticket name stands in when Test Targeting is e
 test("TRMV is the toddler multivitamin: PDP and BTS", () => {
   assert.deepEqual(resolveCode("TRMV-PDP", codes).rules.map((r) => r.path), ["/products/the-no-junk-toddlers-multivitamin"]);
   assert.deepEqual(resolveCode("TRMV-BTS", codes).rules.map((r) => r.path), ["/pages/trmv-behind-the-science-lp"]);
+});
+
+test("[ALL], [All], [*] and [Checkout] name a layer, with or without a table row", () => {
+  for (const tag of ["ALL", "All", "*", "all pages", "Sitewide"]) assert.equal(resolveCode(tag, codes)?.layer, "sitewide", tag);
+  for (const tag of ["Checkout", "CHECKOUT", "shipping"]) assert.equal(resolveCode(tag, codes)?.layer, "checkout", tag);
+  assert.equal(resolveCode("*", { products: {}, surfaces: {}, groups: {} })?.layer, "sitewide");
+  // A row in the table wins over the built-in word.
+  assert.deepEqual(resolveCode("ALL", { groups: { ALL: { pages: [{ path: "/", match: "equals" }] } } }).rules, [{ path: "/", match: "equals" }]);
+});
+
+test("a [Checkout] tag on a live test puts it at checkout; page rules still win", () => {
+  assert.equal(withNameTag("[Checkout] Free shipping bar", { scope: "sitewide", pages: [] }, codes).scope, "checkout");
+  assert.equal(withNameTag("Cart upgrade", { scope: "sitewide", pages: [] }, codes).scope, "sitewide");
+  const onPage = { scope: "pages", pages: [{ path: "/", match: "equals" }] };
+  assert.equal(withNameTag("[Checkout] Home hero", onPage, codes), onPage);
+  const r = testRoom({ days: 28, rows }, [{ name: "[Checkout] Ship threshold", ...where("sitewide") }], { codes });
+  assert.deepEqual(r.layers.map((l) => [l.scope, l.free]), [["sitewide", true], ["checkout", false]]);
+});
+
+test("launch queue: [Checkout] and [*] tickets land on the live test of that layer", () => {
+  const live = [
+    { name: "Shipping test", ...where("checkout") },
+    { name: "Cart 90 Day Upgrade", ...where("sitewide") },
+  ].map((t, i) => ({ id: String(i), status: "started", startedAt: Date.now() - 3 * 86400000, ...t }));
+  const c = testCapacity(live, [
+    { id: "a", name: "[Checkout] Shipping copy" },
+    { id: "b", name: "Promo bar", testTargeting: "[*]" },
+    { id: "c", name: "Thing", testTargeting: "All" },
+  ], { codes });
+  const by = Object.fromEntries(c.launch.map((l) => [l.id, l.mayOverlap]));
+  assert.deepEqual(by.a, ["Shipping test"]);
+  assert.deepEqual(by.b, ["Cart 90 Day Upgrade"]);
+  assert.deepEqual(by.c, ["Cart 90 Day Upgrade"]);
 });
