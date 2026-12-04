@@ -12,7 +12,7 @@ import { reportHtml } from "./kudos-report.js";
 import { groupStarred } from "./starred.js";
 import { backlogCleanup, oldAndStale, laddersUp, REQUIRED as BACKLOG_REQUIRED } from "./backlog-cleanup.js";
 import { testCapacity, pageLabel } from "./test-capacity.js";
-import { testRoom, pathLabel, targetMatches, resolveCode } from "./test-room.js";
+import { testRoom, pathLabel, targetMatches, resolveCode, codesFromRows } from "./test-room.js";
 import { landingPages } from "./landing-pages.js";
 import { buildChanges, buildLastWeekWins, buildStandupUpdate, buildThisWeekWins, changeLine, changesText, lastWeekText, standupUpdateText, windowStart } from "./update-text.js";
 
@@ -8836,9 +8836,9 @@ function renderLiveTests() {
   if (!box || !state.report) return;
   const d = state.report.detail ?? {};
   const ig = d.intelligems;
-  const settings = d.testCapacitySettings ?? {};
+  const settings = { ...(d.testCapacitySettings ?? {}), pageCodes: liveCodes(d) };
   if (!ig?.tests) {
-    box.innerHTML = `<div class="note"><strong>Tests not loaded.</strong> ${esc(state.report.sections?.intelligems?.reason ?? "The Intelligems pull did not run.")}</div>${testRoomHtml(d, null, settings)}${pageCodesHtml(settings.pageCodes, d)}`;
+    box.innerHTML = `<div class="note"><strong>Tests not loaded.</strong> ${esc(state.report.sections?.intelligems?.reason ?? "The Intelligems pull did not run.")}</div>${testRoomHtml(d, null, settings)}${pageCodesHtml(d)}`;
     return;
   }
   const queue = launchQueue(d, settings);
@@ -8901,43 +8901,153 @@ function renderLiveTests() {
       ${launch}
     </details>
     ${testRoomHtml(d, ig.tests, settings)}
-    ${pageCodesHtml(settings.pageCodes, d)}
+    ${pageCodesHtml(d)}
     <details class="section"><summary><h2>Pages under test</h2><span class="sec-count">${esc(c.pages.length)}</span></summary>${pages}</details>`;
 }
 
-/** The page-code lookup table (config intelligems.pageCodes), for writing test names and 🧪 Test Targeting. */
-function pageCodesHtml(codes, d) {
-  if (!codes) return "";
-  const surfaceName = { pdp: "PDP", bts: "BTS", sale: "Sale" };
-  const rule = (r) => esc(r.match === "startsWith" ? `every ${r.path}…` : pathLabel(r.path));
-  const rows = [];
-  for (const [code, p] of Object.entries(codes.products ?? {})) {
-    if (code.startsWith("_")) continue;
-    for (const [surface, paths] of Object.entries(p)) {
-      if (surface.startsWith("_")) continue;
-      rows.push([`${code}-${surfaceName[surface] ?? surface.toUpperCase()}`, paths.map((x) => esc(pathLabel(x))).join("<br>"), p._evidence ?? ""]);
+/* Page codes: the lookup table, edited here and saved through /page-codes (Alex,
+   2026-12-04: "a lookup table where I can edit it easily and add rows or change etc").
+   pc.doc is what the server holds; pc.draft is the table being edited. */
+const pc = { doc: null, draft: null, loading: false, failed: false, open: false, note: "", error: false, saving: false };
+
+async function loadPageCodes() {
+  if (pc.doc || pc.loading || pc.failed) return;
+  pc.loading = true;
+  try {
+    const res = await fetch(`${FN}/page-codes`);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+    pc.doc = body;
+    pc.draft = body.rows.map((r) => ({ ...r, pages: [...(r.pages ?? [])] }));
+  } catch (err) {
+    pc.note = `Could not load the page codes: ${err.message}. Using the ones the readout carries; reload the page to try again.`;
+    pc.error = true;
+    pc.failed = true;
+  } finally {
+    pc.loading = false;
+    renderLiveTests();
+  }
+}
+
+/** The codes the Live tests page reads: the saved table once loaded, else the readout's. */
+function liveCodes(d) {
+  if (pc.doc) return codesFromRows(pc.doc.rows);
+  loadPageCodes();
+  return d.testCapacitySettings?.pageCodes ?? null;
+}
+
+const pcDirty = () => pc.doc && JSON.stringify(normalizedDraft()) !== JSON.stringify(pc.doc.rows.map((r) => ({ code: r.code, pages: r.pages, layer: r.layer ?? null, note: r.note ?? "" })));
+const normalizedDraft = () =>
+  (pc.draft ?? [])
+    .map((r) => ({ code: String(r.code ?? "").trim().toUpperCase(), pages: (r.pages ?? []).map((x) => String(x).trim()).filter(Boolean), layer: r.layer || null, note: String(r.note ?? "").trim() }))
+    .filter((r) => r.code || r.pages.length || r.note);
+
+function pageCodesHtml(d) {
+  if (!pc.doc) {
+    return `<details class="section"><summary><h2>Page codes</h2></summary><p class="sub">${esc(pc.note || "Loading the page codes…")}</p></details>`;
+  }
+  const traffic = d.shopify?.pageTraffic?.rows ?? [];
+  const have = new Set((pc.draft ?? []).map((r) => String(r.code).toUpperCase()));
+  // BTS landing pages in traffic that no row names yet: one click to add.
+  const suggest = traffic
+    .map((r) => ({ m: r.path.match(/^\/pages\/([a-z0-9]+)-behind-the-science-lp$/), r }))
+    .filter(({ m }) => m && !have.has(`${m[1].toUpperCase()}-BTS`))
+    .map(({ m, r }) => ({ code: `${m[1].toUpperCase()}-BTS`, path: r.path, sessions: r.sessions }));
+  const sessionsOf = new Map(traffic.map((r) => [r.path, r.sessions]));
+  const rows = (pc.draft ?? [])
+    .map((r, i) => {
+      const unseen = (r.pages ?? []).filter((x) => x && !x.endsWith("*") && traffic.length && !sessionsOf.has(x));
+      return `<tr data-pc-row="${i}">
+        <td><input class="pc-in" data-pc-field="code" value="${esc(r.code ?? "")}" placeholder="TDK-PDP" size="14"></td>
+        <td><textarea class="pc-in" data-pc-field="pages" rows="${Math.max(1, Math.min(6, (r.pages ?? []).length))}" placeholder="/products/teens-kickstart-vitamin" ${r.layer ? "disabled" : ""}>${esc((r.pages ?? []).join("\n"))}</textarea>
+          ${unseen.length ? `<br><span class="meta">no traffic in ${esc(pc.days ?? 28)} days: ${esc(unseen.join(", "))}</span>` : ""}</td>
+        <td><select class="pc-in" data-pc-field="layer"><option value=""${r.layer ? "" : " selected"}>pages</option><option value="sitewide"${r.layer === "sitewide" ? " selected" : ""}>every page</option><option value="checkout"${r.layer === "checkout" ? " selected" : ""}>checkout</option></select></td>
+        <td><input class="pc-in" data-pc-field="note" value="${esc(r.note ?? "")}" placeholder="what it is" size="28"></td>
+        <td><button type="button" class="ghost sm" data-pc-del="${i}" title="Remove this row">Remove</button></td></tr>`;
+    })
+    .join("");
+  const dirty = pcDirty();
+  return `<details class="section" data-pc-box${pc.open ? " open" : ""}><summary><h2>Page codes</h2><span class="sec-count">${esc((pc.draft ?? []).length)}</span></summary>
+    <p class="sub">The codes used in Intelligems test names ([TDK-PDP]) and ClickUp's 🧪 Test Targeting, and the pages each means. Name a row PRODUCT-PDP, -BTS or -SALE (TRMV-PDP) and codes combine: KDE-TDK-PDP is both product pages, TDK alone is all of TDK's. Pages one per line; end with * for every page under it (/products/*). Saved here, used straight away; no deploy.</p>
+    ${pc.note ? `<div class="note${pc.error ? " warn" : ""}">${esc(pc.note)}</div>` : ""}
+    <div class="scroll"><table class="pc-table"><thead><tr><th>Code</th><th>Pages</th><th>Covers</th><th>Note</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p><button type="button" class="ghost sm" data-pc-add>Add a code</button>
+      <button type="button" class="sm" data-pc-save${dirty && !pc.saving ? "" : " disabled"}>${pc.saving ? "Saving…" : dirty ? "Save changes" : "Saved"}</button>
+      ${dirty ? '<button type="button" class="ghost sm" data-pc-undo>Undo changes</button>' : ""}
+      <span class="meta">version ${esc(pc.doc.version)}${pc.doc.updatedAt ? `, saved ${esc(new Date(pc.doc.updatedAt).toLocaleString())}` : ", from config until the first save"}</span></p>
+    ${suggest.length ? `<p class="sub">Landing pages in traffic with no code yet:</p><ul class="plain">${suggest
+      .map((x) => `<li><button type="button" class="ghost sm" data-pc-suggest="${esc(x.code)}" data-pc-path="${esc(x.path)}">Add ${esc(x.code)}</button> ${esc(pathLabel(x.path))} <span class="meta">${esc(Number(x.sessions).toLocaleString("en-US"))} sessions</span></li>`)
+      .join("")}</ul>` : ""}
+  </details>`;
+}
+
+document.addEventListener("input", (event) => {
+  const el = event.target.closest(".pc-in");
+  if (!el || !pc.draft) return;
+  const i = Number(el.closest("[data-pc-row]")?.dataset.pcRow);
+  const row = pc.draft[i];
+  if (!row) return;
+  const f = el.dataset.pcField;
+  if (f === "pages") row.pages = el.value.split(/\n+/);
+  else row[f] = el.value;
+  // Only the buttons follow the typing; a full redraw would take the cursor away.
+  const save = document.querySelector("[data-pc-save]");
+  if (save) {
+    const dirty = pcDirty();
+    save.disabled = !dirty;
+    save.textContent = dirty ? "Save changes" : "Saved";
+  }
+});
+
+document.addEventListener("change", (event) => {
+  const el = event.target.closest('select.pc-in[data-pc-field="layer"]');
+  if (!el) return;
+  renderLiveTests(); // the pages box enables or disables with the layer
+});
+
+document.addEventListener("toggle", (event) => {
+  if (event.target.matches?.("[data-pc-box]")) pc.open = event.target.open;
+}, true);
+
+document.addEventListener("click", async (event) => {
+  if (!pc.draft) return;
+  const add = event.target.closest("[data-pc-add]");
+  const del = event.target.closest("[data-pc-del]");
+  const sug = event.target.closest("[data-pc-suggest]");
+  const undo = event.target.closest("[data-pc-undo]");
+  const save = event.target.closest("[data-pc-save]");
+  if (!(add || del || sug || undo || save)) return;
+  pc.open = true;
+  pc.note = "";
+  pc.error = false;
+  if (add) pc.draft.push({ code: "", pages: [], layer: null, note: "" });
+  if (del) pc.draft.splice(Number(del.dataset.pcDel), 1);
+  if (sug) pc.draft.push({ code: sug.dataset.pcSuggest, pages: [sug.dataset.pcPath], layer: null, note: "from the page slug, in traffic" });
+  if (undo) pc.draft = pc.doc.rows.map((r) => ({ ...r, pages: [...(r.pages ?? [])] }));
+  if (save) {
+    pc.saving = true;
+    renderLiveTests();
+    try {
+      const res = await fetch(`${FN}/page-codes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ rows: normalizedDraft(), version: pc.doc.version }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+      pc.doc = body;
+      pc.draft = body.rows.map((r) => ({ ...r, pages: [...(r.pages ?? [])] }));
+      pc.note = `Saved, version ${body.version}. The launch queue and Room to test below use it now.`;
+    } catch (err) {
+      pc.note = `Not saved: ${err.message}`;
+      pc.error = true;
+    } finally {
+      pc.saving = false;
     }
   }
-  // BTS landing pages found in traffic that the table does not list yet.
-  const listed = new Set(rows.map((r) => r[0]));
-  for (const r of d.shopify?.pageTraffic?.rows ?? []) {
-    const m = r.path.match(/^\/pages\/([a-z0-9]+)-behind-the-science-lp$/);
-    if (m && !listed.has(`${m[1].toUpperCase()}-BTS`)) rows.push([`${m[1].toUpperCase()}-BTS`, esc(pathLabel(r.path)), "from the page slug, in traffic"]);
-  }
-  for (const [code, g] of Object.entries(codes.groups ?? {})) {
-    if (code.startsWith("_")) continue;
-    rows.push([code, g.layer ? `every page (${esc(g.layer)})` : (g.pages ?? []).map(rule).join("<br>"), g._evidence ?? ""]);
-  }
-  return `<details class="section"><summary><h2>Page codes</h2><span class="sec-count">${esc(rows.length)}</span></summary>
-    <p class="sub">The codes used in Intelligems test names ([TDK-PDP]) and in ClickUp's 🧪 Test Targeting, and the pages each means. Codes combine: KDE-TDK-PDP is both product pages. Edit in <code>config/intelligems.json</code> → pageCodes.</p>
-    <div class="scroll"><table><thead><tr><th>Code</th><th>Pages</th><th>Source</th></tr></thead><tbody>${rows
-      .map(([c, pages, ev]) => `<tr><td><strong>${esc(c)}</strong></td><td class="wrap">${pages}</td><td class="wrap meta">${esc(ev)}</td></tr>`)
-      .join("")}</tbody></table></div></details>`;
-}
+  renderLiveTests();
+  if (add) document.querySelector(`[data-pc-row="${pc.draft.length - 1}"] [data-pc-field="code"]`)?.focus();
+});
 
 /** 🧪 Test Targeting on a launch-queue line, with the page it names in the traffic, or a nudge to set it. */
 function targetingChip(targeting, d, aim = null) {
-  const codes = d.testCapacitySettings?.pageCodes ?? null;
+  const codes = liveCodes(d);
   const rows = d.shopify?.pageTraffic?.rows ?? [];
   const known = rows.map((r) => r.path);
   if (!targeting) {
@@ -8948,7 +9058,7 @@ function targetingChip(targeting, d, aim = null) {
   const layer = resolveCode(targeting, codes, known)?.layer;
   if (layer) return `<span class="chip">🧪 ${esc(targeting)}</span> <span class="meta">→ every page (${esc(layer)})</span>`;
   const hits = rows.filter((r) => targetMatches(targeting, r.path, codes, known)).map((r) => pathLabel(r.path));
-  return `<span class="chip">🧪 ${esc(targeting)}</span>${hits.length ? ` <span class="meta">→ ${esc(hits.slice(0, 3).join(", "))}${hits.length > 3 ? ` +${hits.length - 3}` : ""}</span>` : ' <span class="meta">names no page; use a page code (TDK-PDP, KDE-BTS, HP; see Page codes below) or a path</span>'}`;
+  return `<span class="chip">🧪 ${esc(targeting)}</span>${hits.length ? ` <span class="meta">→ ${esc(hits.slice(0, 3).join(", "))}${hits.length > 3 ? ` +${hits.length - 3}` : ""}</span>` : ' <span class="meta">names no page; use a page code (TDK-PDP, KDE-BTS, HP; add it under Page codes below) or a path</span>'}`;
 }
 
 /** The pages worth a test that carry none, ranked by checkouts; then big pages too thin to read on orders. */

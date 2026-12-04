@@ -47,6 +47,56 @@ const EXPAND = { bts: ["behind", "science"], pdp: [], lp: [], hp: ["home"], fbb:
 const FILLER = new Set(["the", "and", "of", "a", "to", "page", "pages", "test", "funnel", "on"]);
 const words = (s) => String(s ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !FILLER.has(w));
 
+export const SURFACES = { PDP: "pdp", PDPS: "pdp", BTS: "bts", "BTS-LP": "bts", LP: "bts", SALE: "sale" };
+const SURFACE_LABEL = { pdp: "PDP", bts: "BTS", sale: "SALE" };
+
+/** A page as typed in the table: "/products/*" means every page under /products/. */
+const ruleOf = (p) => (p.endsWith("*") ? { path: p.slice(0, -1), match: "startsWith" } : { path: p, match: "equals" });
+const textOf = (r) => (r.match === "startsWith" ? `${r.path}*` : r.path);
+
+/**
+ * The lookup table as editable rows, one per code: { code, pages, layer, note }. From the
+ * config shape (products by surface, groups) the app shipped with.
+ */
+export function rowsFromConfig(pageCodes) {
+  if (!pageCodes) return [];
+  const rows = [];
+  for (const [code, p] of Object.entries(pageCodes.products ?? {})) {
+    if (code.startsWith("_")) continue;
+    for (const [surface, paths] of Object.entries(p)) {
+      if (surface.startsWith("_")) continue;
+      rows.push({ code: `${code}-${SURFACE_LABEL[surface] ?? surface.toUpperCase()}`, pages: [...paths], layer: null, note: p._evidence ?? "" });
+    }
+  }
+  for (const [code, g] of Object.entries(pageCodes.groups ?? {})) {
+    if (code.startsWith("_")) continue;
+    rows.push({ code, pages: (g.pages ?? []).map(textOf), layer: g.layer ?? null, note: g._evidence ?? "" });
+  }
+  return rows;
+}
+
+/**
+ * Rows back into the shape resolveCode reads. A row named PRODUCT-SURFACE (TDK-PDP,
+ * KDE-BTS, KCM-SALE) files under that product, so codes combine (KDE-TDK-PDP) and a bare
+ * product code (TDK) means all its pages; any other row is a group, used as written.
+ */
+export function codesFromRows(rows) {
+  const codes = { products: {}, surfaces: { ...SURFACES }, groups: {} };
+  for (const r of rows ?? []) {
+    const code = String(r.code ?? "").trim().toUpperCase();
+    if (!code) continue;
+    const m = code.match(/^([A-Z0-9]+)-(PDPS?|BTS-LP|BTS|LP|SALE)$/);
+    if (m && !r.layer) {
+      const surface = SURFACES[m[2]];
+      const product = (codes.products[m[1]] ??= {});
+      product[surface] = [...(product[surface] ?? []), ...(r.pages ?? [])];
+    }
+    // Every row also answers to its own name, wildcards and all.
+    codes.groups[code] = r.layer ? { layer: r.layer } : { pages: (r.pages ?? []).map(ruleOf) };
+  }
+  return codes;
+}
+
 /**
  * The pages a code means, from the lookup table (config intelligems.pageCodes; Alex,
  * 2026-12-04: "a lookup table of acronyms ... [TDK-PDP] ... which also can be used in the

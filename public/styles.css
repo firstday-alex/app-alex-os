@@ -1957,3 +1957,9 @@ abbr.initials { text-decoration: none; font-weight: 600; cursor: help; }
 .back-fab svg { position: relative; z-index: 1; }
 /* Room at the foot of the page so the button never sits over the last row. */
 main { padding-bottom: 88px; }
+
+/* Page codes editor (Live tests) */
+.pc-table input, .pc-table textarea, .pc-table select { font: inherit; width: 100%; box-sizing: border-box; padding: 4px 6px; border: 1px solid var(--line, #ccd); border-radius: 6px; background: transparent; color: inherit; }
+.pc-table textarea { min-width: 240px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+.pc-table td { vertical-align: top; }
+.pc-table input[data-pc-field="code"] { font-weight: 600; text-transform: uppercase; }
