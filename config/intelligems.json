@@ -311,10 +311,13 @@
         "_evidence": "[KCM-PDP] Price per Gummy targeted /products/kids-calming-magnesium; [KCM-Sale] Hero Copy targeted /pages/kcm-sale-producthero-lp"
       },
       "TRMV": {
+        "pdp": [
+          "/products/the-no-junk-toddlers-multivitamin"
+        ],
         "bts": [
           "/pages/trmv-behind-the-science-lp"
         ],
-        "_evidence": "[TRMV-BTS] A/A targeted /pages/trmv-behind-the-science-lp. Its product page is not yet known: add pdp when a test names it."
+        "_evidence": "Alex, 2026-12-04: TRMV is the toddler multivitamin, with TRMV-BTS and TRMV-PDP like KDE and TDK. [TRMV-BTS] A/A targeted /pages/trmv-behind-the-science-lp; the PDP is the toddler multivitamin page in [Broad K/T/T Multi]."
       }
     },
     "surfaces": {

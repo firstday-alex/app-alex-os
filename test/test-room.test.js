@@ -136,3 +136,8 @@ test("launch queue: a code in the ticket name stands in when Test Targeting is e
   const c = testCapacity(live, [{ id: "x", name: "[TDK-PDP] New buy box" }, { id: "y", name: "[KCM-PDP] Price per gummy v2" }], { codes });
   assert.deepEqual(c.launch.map((l) => [l.id, l.mayOverlap.length > 0]), [["x", true], ["y", false]]);
 });
+
+test("TRMV is the toddler multivitamin: PDP and BTS", () => {
+  assert.deepEqual(resolveCode("TRMV-PDP", codes).rules.map((r) => r.path), ["/products/the-no-junk-toddlers-multivitamin"]);
+  assert.deepEqual(resolveCode("TRMV-BTS", codes).rules.map((r) => r.path), ["/pages/trmv-behind-the-science-lp"]);
+});
