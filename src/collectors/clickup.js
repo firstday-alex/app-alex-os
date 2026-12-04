@@ -316,6 +316,13 @@ export function dropdownOn(task, fieldId) {
   return hit ? { optionId: String(hit.id), label: hit.name ?? null } : { optionId: String(field.value), label: null, unresolved: true };
 }
 
+/** A people field on a raw task: [{ id, username }], empty when unset. */
+export function usersOn(task, fieldId) {
+  if (!fieldId) return [];
+  const value = (task.custom_fields ?? []).find((f) => f.id === fieldId)?.value;
+  return (Array.isArray(value) ? value : value ? [value] : []).map((u) => ({ id: String(u.id), username: u.username ?? u.email ?? String(u.id) }));
+}
+
 /** A dropdown's options as the backlog's tasks carry them: [{ id, label }] in ClickUp's order, or null. */
 export function dropdownOptions(rawTasks, fieldId) {
   if (!fieldId) return null;
@@ -520,9 +527,14 @@ export async function collectClickUp({ config, token, store, logger, fetchImpl, 
   // Ready to Start rides along on sprint tickets too, for the test launch queue on Live
   // tests ("Test is Launch Ready" can sit on either list).
   const readyFieldId = config.clickup.customFields?.readyToStart?.id ?? null;
+  const categoryFieldId = config.clickup.customFields?.taskCategory?.id ?? null;
+  const requestorFieldId = config.clickup.customFields?.requestor?.id ?? null;
   const tasks = rawTasks.map((task) => ({
     ...normalizeTask(task, { fieldMap, statusMap: config.clickup.statusMap, logger }),
     readyToStart: dropdownOn(task, readyFieldId),
+    // Task Category and Requestor, for the Landing pages tab (Alex, 2026-12-03).
+    taskCategory: dropdownOn(task, categoryFieldId),
+    requestor: usersOn(task, requestorFieldId),
   }));
 
   const { comments, fetched } = await fetchCommentsForChanged({
@@ -569,6 +581,7 @@ export async function collectClickUp({ config, token, store, logger, fetchImpl, 
             ready: isReadyTask(task, ready),
             readyToStart: dropdownOn(task, ready?.id),
             taskCategory: dropdownOn(task, categoryId),
+            requestor: usersOn(task, config.clickup.customFields?.requestor?.id),
           }))
         : null;
       backlogOptions = pulled

@@ -12,6 +12,7 @@ import { reportHtml } from "./kudos-report.js";
 import { groupStarred } from "./starred.js";
 import { backlogCleanup, oldAndStale, laddersUp, REQUIRED as BACKLOG_REQUIRED } from "./backlog-cleanup.js";
 import { testCapacity, pageLabel } from "./test-capacity.js";
+import { landingPages } from "./landing-pages.js";
 import { buildChanges, buildLastWeekWins, buildStandupUpdate, buildThisWeekWins, changeLine, changesText, lastWeekText, standupUpdateText, windowStart } from "./update-text.js";
 
 const $ = (id) => document.getElementById(id);
@@ -160,6 +161,7 @@ function render() {
   part("the sprint", () => renderLayer2(report));
   part("the backlog", () => renderBacklog());
   part("Live tests", () => renderLiveTests());
+  part("Landing pages", () => renderLandingPages());
   part("the update", () => renderUpdate(report));
   // Only when it is the page on screen: it calls the server, which other pages do not need.
   if (!$("view-donehygiene")?.classList.contains("hidden")) part("Ticket Hygiene", () => renderDoneHygiene());
@@ -2892,6 +2894,7 @@ async function bfSave(id, field, value, el) {
     bfNote.error = true;
   }
   renderBacklog();
+  renderLandingPages();
 }
 
 document.addEventListener("change", (event) => {
@@ -7610,7 +7613,7 @@ const NAV_GROUPS = [
   { id: "team", pages: [["start", "Start here"], ["readout", "What needs you"], ["sprint", "Sprint Management"], ["donehygiene", "Ticket Hygiene"], ["standup", "Team stand-ups"], ["people", "1:1"]] },
   { id: "kudos", pages: [["thisweek", "This week's wins"], ["lastweek", "Last week's wins"], ["kudospages", "Kudos pages"], ["starred", "Starred wins"], ["impact", "Overall impact"]] },
   { id: "cleaning", pages: [["cleaning", "Tidy-ups"]] },
-  { id: "planning", pages: [["backlog", "Backlog"], ["workshop", "Workshop"], ["rocks", "Rocks"], ["ecomrocks", "Rock map"], ["plan", "Quarter"], ["ideation", "Ideation"]] },
+  { id: "planning", pages: [["backlog", "Backlog"], ["landingpages", "Landing pages"], ["workshop", "Workshop"], ["rocks", "Rocks"], ["ecomrocks", "Rock map"], ["plan", "Quarter"], ["ideation", "Ideation"]] },
   { id: "metrics", pages: [["livetests", "Live tests"], ["metrics", "Store metrics"]] },
   { id: "post", pages: [["mystandup", "1. My stand-up"], ["upsu", "2. Team update"], ["summary", "3. Daily summary"], ["speech", "4. Speak"]] },
 ];
@@ -8723,6 +8726,60 @@ function metricFlags() {
     .filter((f) => (String(f.layer) === "3" || String(f.layer) === "0") && ["open", "context"].includes(viewOf(f)))
     .sort((a, b) => (sev[a.severity] ?? 9) - (sev[b.severity] ?? 9) || Boolean(b.isNew) - Boolean(a.isNew));
 }
+/* ------------------------------ landing pages ------------------------------
+   Alex, 2026-12-03: a Task Category "Landing Page" for any LP, usually from an outside
+   requestor, surfaced on its own tab. Rules in public/landing-pages.js. */
+
+function renderLandingPages() {
+  const box = $("landingpages");
+  if (!box || !state.report) return;
+  const d = state.report.detail ?? {};
+  const cfg = d.landingPagesSettings ?? {};
+  const label = cfg.categoryLabel ?? "Landing Page";
+  const tickets = [
+    ...(d.clickup?.tasks ?? []).map((t) => ({ ...t, where: "sprint" })),
+    ...(d.backlog?.items ?? []).map((t) => ({ ...t, where: "backlog" })),
+  ];
+  const lp = landingPages(tickets, { categoryLabel: label, requestTags: d.backlogCleanupSettings?.requestTags ?? ["outside-request"] });
+  const lpOption = (d.backlog?.options?.taskCategory ?? []).find((o) => o.label === label);
+
+  const row = (t) => {
+    const p = String(t.priority ?? "").toLowerCase();
+    const who = toPeople(t.assignees).map((x) => x.name);
+    const asked = (t.requestor ?? []).map((u) => u.username);
+    return `<tr>
+      <td class="wrap">${t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noreferrer">${esc(t.name)}</a>` : esc(t.name)}${t.outside ? ' <span class="chip warn">outside request</span>' : ""}</td>
+      <td>${asked.length ? esc(asked.join(", ")) : '<span class="meta">—</span>'}</td>
+      <td>${who.length ? initialsHtml(who) : "nobody"}</td>
+      <td>${p ? `<span class="chip${p === "urgent" ? " bad" : p === "high" ? " warn" : ""}">${esc(PRIO_LABEL[p] ?? p)}</span>` : "—"}</td>
+      <td>${esc(t.status ?? "")}</td>
+      <td>${t.dueDate ? esc(dueText(t)) : '<span class="meta">no date</span>'}</td>
+    </tr>`;
+  };
+  const table = (list) =>
+    `<div class="scroll"><table><thead><tr><th>Ticket</th><th>Requestor</th><th>Owner</th><th>Priority</th><th>Status</th><th>Due</th></tr></thead><tbody>${list.map(row).join("")}</tbody></table></div>`;
+  const bucket = (title, list, empty) =>
+    `<details class="section" open><summary><h2>${esc(title)}</h2><span class="sec-count">${esc(list.length)}</span></summary>${list.length ? table(list) : `<p class="sub">${esc(empty)}</p>`}</details>`;
+
+  const suggest = lp.suggest.length
+    ? `<details class="section"><summary><h2>Looks like a landing page</h2><span class="sec-count">${esc(lp.suggest.length)}</span></summary>
+        <p class="sub">Open tickets whose name reads like an LP but whose Task Category is something else. Set it to ${esc(label)} if it is one${lpOption ? " (backlog tickets from here)" : ""}.</p>
+        ${lp.suggest
+          .map((t) => bfRow(t, t.where === "backlog" && lpOption ? `<button type="button" class="ghost sm" data-bf-set="category" data-value="${esc(lpOption.id)}" data-id="${esc(t.id)}">Make it ${esc(label)}</button>` : "", ` · ${esc(t.where)} · now ${esc(t.taskCategory?.label ?? "no category")}`))
+          .join("")}
+      </details>`
+    : "";
+
+  box.innerHTML = `
+    <p class="meta">${esc(plural(lp.total, "open landing page ticket", "open landing page tickets"))} · ${esc(lp.outside)} from outside requests${
+      lp.byRequestor.length ? ` · asked by ${lp.byRequestor.map((r) => `${esc(r.name)} ${esc(r.count)}`).join(", ")}` : ""
+    }</p>
+    ${bfNote.text ? `<p class="meta${bfNote.error ? " triage-error" : ""}">${esc(bfNote.text)}</p>` : ""}
+    ${bucket("Current sprint", lp.sprint, "No landing page ticket on the sprint.")}
+    ${bucket("Backlog", lp.backlog, "No landing page ticket in the backlog.")}
+    ${suggest}`;
+}
+
 /* ------------------------------- live tests -------------------------------
    Alex, 2026-12-03: "what test are live at a glance across what pages and ... should we
    be launching another test or is our testing capacity basically maxed out". Rules in

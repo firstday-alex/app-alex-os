@@ -582,6 +582,8 @@ export function computeFlags({ snapshots, baselines, config, settings = null, st
       // The open backlog, for planning under each rock on the Rocks view.
       // The Live tests page's settings: the readiness gate and config intelligems.testCapacity.
       testCapacitySettings: { gate: config.intelligems?.readinessGate ?? null, ...(config.intelligems?.testCapacity ?? {}) },
+      // The Landing pages tab's settings (config clickup.landingPages).
+      landingPagesSettings: config.clickup?.landingPages ?? null,
       // The clean-up's targets (config clickup.backlogCleanup), for the Backlog view.
       backlogCleanupSettings: config.clickup?.backlogCleanup ?? null,
       backlog: Array.isArray(snapshots.clickup?.backlog)

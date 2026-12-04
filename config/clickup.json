@@ -59,6 +59,11 @@
       ],
       "type": "drop_down",
       "_comment": "Read on the backlog for the clean-up (Development, Design, Merchandising / Authoring, ...). Id read live 2026-12-03."
+    },
+    "requestor": {
+      "id": "b22985b3-b6d0-4b6b-ba42-78b58e062936",
+      "type": "users",
+      "_comment": "Who asked for the ticket (single user). Read for the Landing pages tab. Id read live 2026-12-03."
     }
   },
   "statusMap": {
@@ -137,5 +142,9 @@
       "oldDays": 90,
       "_comment": "Old and stale list on the Backlog page (Alex, 2026-12-03): open sprint and backlog tickets untouched this many days, or created more than oldDays ago."
     }
+  },
+  "landingPages": {
+    "categoryLabel": "Landing Page",
+    "_comment": "Alex, 2026-12-03: a Task Category option 'Landing Page' for any LP or landing page, usually from an outside requestor, surfaced on its own tab (Planning > Landing pages). Open tickets whose name looks like a landing page but carry another category are suggested."
   }
 }
