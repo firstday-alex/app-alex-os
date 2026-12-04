@@ -179,3 +179,21 @@ test("an assignee off the roster, or a ticket that already has one, is refused b
   await assert.rejects(setAssignee({ ...s, token: "pk", taskIds: ["own"], assigneeId: "42" }), /nobody assigned/);
   assert.equal(s.calls.length, 0);
 });
+
+test("a ticket sits on a tactic by ECOM TACTIC, not by a ROCK option the tactic shares with its rock", async () => {
+  const { onTactic, placeTicket } = await import("../src/delta/rock-course.js");
+  const rock = {
+    id: "R", title: "Unlock 2 New Offer Funnels", ownBigSwingOptionId: "rockopt", clickupBigSwingOptionIds: ["rockopt"], clickupTacticOptionIds: ["t-quiz"],
+    tactics: [
+      { id: "lead", title: "Lead Quiz", clickupTacticOptionId: "t-quiz", clickupBigSwingOptionId: "rockopt" },
+      { id: "fbb", title: "Family Bundle Builder", clickupTacticOptionId: null, clickupBigSwingOptionId: "rockopt" },
+      { id: "own", title: "Own swing", clickupTacticOptionId: null, clickupBigSwingOptionId: "ownopt" },
+    ],
+  };
+  const onRockOnly = { bigSwing: { optionId: "rockopt", label: "Unlock 2 New Offer Funnels" } };
+  assert.equal(rock.tactics.some((t) => onTactic(rock, t, onRockOnly)), false, "the rock's option names no tactic");
+  assert.equal(placeTicket([rock], onRockOnly).tacticId, null);
+  assert.equal(placeTicket([rock], { ...onRockOnly, leadershipPriority: { optionId: "t-quiz", label: "Lead Quiz" } }).tacticId, "lead");
+  assert.equal(placeTicket([rock], { ...onRockOnly, leadershipPriority: { optionId: "x", label: "family bundle builder" } }).tacticId, "fbb", "by name when the option is not linked");
+  assert.equal(onTactic(rock, rock.tactics[2], { bigSwing: { optionId: "ownopt" } }), true, "a ROCK option the tactic has alone still counts");
+});

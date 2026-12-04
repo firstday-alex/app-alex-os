@@ -827,6 +827,13 @@ ul.plain { margin: 0; padding-left: 18px; }
 .sb-edit select { max-width: 260px; }
 .sb-tickets { margin: 4px 0 0 4px; font-size: 0.92em; }
 .sb-tickets li { padding: 1px 0; }
+/* Current sprint, then Backlog, under each tactic and rock (Alex, 2026-12-03). */
+.sb-buckets { margin-top: 4px; }
+.sb-bucket { margin: 6px 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.sb-bucket-n { font-weight: 400; margin-left: 4px; }
+.sb-bucket-sprint { color: var(--green); }
+.sb-bucket-backlog { color: var(--muted, inherit); }
+.sb-bucket-backlog + .sb-tickets { opacity: 0.85; }
 .sb-onrock { margin-top: 8px; padding-left: 12px; border-left: 3px dashed var(--line); }
 .sb-onrock > p { margin: 0; }
 

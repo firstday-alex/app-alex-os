@@ -2534,11 +2534,27 @@ function placeTicketOnRock(rocks, task) {
     (swingOpt ? rocks.find((r) => swingsOf(r).includes(swingOpt)) : null) ??
     (swingLabel ? rocks.find((r) => String(r.title ?? "").trim().toLowerCase() === swingLabel) : null);
   if (!rock) return null;
-  const tactic = (rock.tactics ?? []).find(
-    (t) => (tacticOpt && String(t.clickupTacticOptionId ?? "") === tacticOpt) || (swingOpt && String(t.clickupBigSwingOptionId ?? "") === swingOpt),
-  );
+  const tactic = (rock.tactics ?? []).find((t) => onTacticOf(rock, t, task));
   return { rockId: rock.id, tacticId: tactic?.id ?? null };
 }
+
+/**
+ * Whether a ticket sits on this tactic (2026-12-03). By ECOM TACTIC first: its option, or
+ * its label naming the tactic. By the tactic's own ROCK option only when that option is
+ * the tactic's alone: since the fields were remade, tactics point at their rock's option,
+ * which every ticket on the rock carries, so that link says nothing about the tactic.
+ */
+function onTacticOf(rock, tactic, task) {
+  const norm = (s) => String(s ?? "").trim().toLowerCase();
+  const tacticOpt = task?.leadershipPriority?.optionId == null ? null : String(task.leadershipPriority.optionId);
+  if (tacticOpt && String(tactic.clickupTacticOptionId ?? "") === tacticOpt) return true;
+  if (task?.leadershipPriority?.label && norm(task.leadershipPriority.label) === norm(tactic.title)) return true;
+  const swing = tactic.clickupBigSwingOptionId == null ? null : String(tactic.clickupBigSwingOptionId);
+  if (!swing || String(task?.bigSwing?.optionId ?? "") !== swing) return false;
+  if ([rock.ownBigSwingOptionId, rock.clickupOptionId].filter(Boolean).map(String).includes(swing)) return false;
+  return (rock.tactics ?? []).filter((t) => String(t.clickupBigSwingOptionId ?? "") === swing).length === 1;
+}
+
 
 const ownerName = (o) => (o && typeof o === "object" ? o.name : o) || null;
 const initials = (name) => (name ? String(name).trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() : "?");
@@ -5342,8 +5358,15 @@ function supabaseRocksHtml(rocks, { ticketsFor, peopleById, swingById }) {
     return `<li>${t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noreferrer">${esc(t.name)}</a>` : esc(t.name)}
       <span class="meta">${esc(where === "backlog" ? (t.ready ? "backlog · Ready" : "backlog") : t.status ?? "")}${who ? ` · ${esc(who)}` : ""}</span></li>`;
   };
-  const ticketList = (list) =>
-    list.length ? `<ul class="plain sb-tickets">${list.map(({ t, where }) => ticket(t, where)).join("")}</ul>` : "";
+  // Current sprint first, then the backlog (Alex, 2026-12-03), each under its own head.
+  const ticketList = (list) => {
+    if (!list.length) return "";
+    const bucket = (where, label) => {
+      const xs = list.filter((x) => x.where === where);
+      return xs.length ? `<p class="meta sb-bucket sb-bucket-${where}">${label} <span class="sb-bucket-n">${esc(xs.length)}</span></p><ul class="plain sb-tickets">${xs.map(({ t }) => ticket(t, where)).join("")}</ul>` : "";
+    };
+    return `<div class="sb-buckets">${bucket("sprint", "Current sprint")}${bucket("backlog", "Backlog")}</div>`;
+  };
 
   const tacticRow = (t, tickets) => {
     const [tone, label] = TACTIC_STATUS[t.status] ?? ["", t.status ?? ""];
@@ -5351,16 +5374,18 @@ function supabaseRocksHtml(rocks, { ticketsFor, peopleById, swingById }) {
     // can it be told to be gone.
     const gone = data.bigSwingOptions?.available ? "a Big Swing no longer in ClickUp" : "linked";
     const swing = t.clickupBigSwingOptionId ? swingById.get(String(t.clickupBigSwingOptionId)) ?? gone : null;
+    // Tickets reach a tactic through ECOM TACTIC, an option with the tactic's name.
+    const reached = t.clickupTacticOptionId || swing;
     const links = editingLinks
-      ? `<span class="sb-edit">${picker(t.id, "owner", t.owner, people, "Owner")}${picker(t.id, "clickupBigSwingOptionId", t.clickupBigSwingOptionId, swings, "Big Swing")}</span>`
+      ? `<span class="sb-edit">${picker(t.id, "owner", t.owner, people, "Owner")}${picker(t.id, "clickupBigSwingOptionId", t.clickupBigSwingOptionId, swings, "ECOM ROCK")}</span>`
       : `<span class="meta">${esc(first(t.owner) ?? "no owner")} · ${
-          swing ? `Big Swing: ${esc(swing)}` : '<span class="bad">no Big Swing, so no tickets reach it</span>'
+          t.clickupTacticOptionId ? "ECOM TACTIC option ✓" : swing ? `ECOM ROCK: ${esc(swing)}` : '<span class="bad">no ECOM TACTIC option with this name, so no tickets reach it</span>'
         }</span>`;
     return `<li class="sb-tactic">
       <div class="sb-tactic-head">
         <span class="sig ${esc(tone)}">${esc(label)}</span>
         <strong class="sb-tactic-title">${esc(t.title)}</strong>
-        <span class="meta sb-count">${esc(swing ? plural(tickets.length, "ticket", "tickets") : "")}${t.checkInDate ? `${swing ? " · " : ""}check-in ${esc(shortDate(t.checkInDate))}` : ""}</span>
+        <span class="meta sb-count">${esc(reached ? plural(tickets.length, "ticket", "tickets") : "")}${t.checkInDate ? `${reached ? " · " : ""}check-in ${esc(shortDate(t.checkInDate))}` : ""}</span>
       </div>
       <div class="sb-tactic-sub">${links}</div>
       ${ticketList(tickets)}
@@ -5373,9 +5398,10 @@ function supabaseRocksHtml(rocks, { ticketsFor, peopleById, swingById }) {
     const done = (r.tactics ?? []).filter((t) => t.status === "done");
     const all = ticketsFor(r);
     const tagged = [...all.sprint.map((t) => ({ t, where: "sprint" })), ...all.backlog.map((t) => ({ t, where: "backlog" }))];
-    const forSwing = (id) => (id ? tagged.filter(({ t }) => String(t.bigSwing?.optionId ?? "") === String(id)) : []);
-    const claimed = new Set(open.map((t) => String(t.clickupBigSwingOptionId ?? "")).filter(Boolean));
-    const onRock = tagged.filter(({ t }) => !claimed.has(String(t.bigSwing?.optionId ?? "")));
+    // Each ticket on the first open tactic that holds it; the rest sit on the rock directly.
+    const placed = new Map(tagged.map((x) => [x, open.find((tac) => onTacticOf(r, tac, x.t)) ?? null]));
+    const forTactic = (tac) => tagged.filter((x) => placed.get(x) === tac);
+    const onRock = tagged.filter((x) => !placed.get(x));
 
     // This month's milestones, as one line: how many are done, and what is blocked.
     const month = (r.milestones ?? []).filter((m) => m.month === thisMonth);
@@ -5402,7 +5428,7 @@ function supabaseRocksHtml(rocks, { ticketsFor, peopleById, swingById }) {
       }</p>
       ${r.statusReason || r.actionPlan ? `<p class="meta sb-rock-meta">${r.statusReason ? `Why: ${esc(r.statusReason)}` : ""}${r.statusReason && r.actionPlan ? " · " : ""}${r.actionPlan ? `Plan: ${esc(r.actionPlan)}` : ""}</p>` : ""}
       ${msLine}
-      ${open.length ? `<ul class="plain sb-tactics">${open.map((t) => tacticRow(t, forSwing(t.clickupBigSwingOptionId))).join("")}</ul>` : '<p class="meta sb-rock-meta">No open tactics under this rock.</p>'}
+      ${open.length ? `<ul class="plain sb-tactics">${open.map((t) => tacticRow(t, forTactic(t))).join("")}</ul>` : '<p class="meta sb-rock-meta">No open tactics under this rock.</p>'}
       ${onRock.length ? `<div class="sb-onrock"><p class="meta">On the rock directly (${esc(onRock.length)})</p>${ticketList(onRock)}</div>` : ""}
       ${done.length ? `<p class="meta sb-rock-meta">Done tactics: ${esc(done.map((x) => x.title).join(", "))}</p>` : ""}
     </section>`;

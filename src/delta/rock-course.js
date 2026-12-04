@@ -61,11 +61,27 @@ export function placeTicket(rocks, task) {
     (swingOpt ? rocks.find((r) => ownsSwing(r, swingOpt)) : null) ??
     (swingLabel ? rocks.find((r) => String(r.title ?? "").trim().toLowerCase() === swingLabel) : null);
   if (!rock) return null;
-  const tactic = (rock.tactics ?? []).find(
-    (t) => (tacticOpt && String(t.clickupTacticOptionId ?? "") === tacticOpt) || (swingOpt && String(t.clickupBigSwingOptionId ?? "") === swingOpt),
-  );
+  const tactic = (rock.tactics ?? []).find((t) => onTactic(rock, t, task));
   return { rockId: rock.id, tacticId: tactic?.id ?? null };
 }
+
+/**
+ * Whether a ticket sits on this tactic (2026-12-03). By ECOM TACTIC first: its option, or
+ * its label naming the tactic. By the tactic's own ROCK option only when that option is
+ * the tactic's alone: since the fields were remade, tactics point at their rock's option,
+ * which every ticket on the rock carries, so that link says nothing about the tactic.
+ */
+export function onTactic(rock, tactic, task) {
+  const norm = (s) => String(s ?? "").trim().toLowerCase();
+  const tacticOpt = task?.leadershipPriority?.optionId == null ? null : String(task.leadershipPriority.optionId);
+  if (tacticOpt && String(tactic.clickupTacticOptionId ?? "") === tacticOpt) return true;
+  if (task?.leadershipPriority?.label && norm(task.leadershipPriority.label) === norm(tactic.title)) return true;
+  const swing = tactic.clickupBigSwingOptionId == null ? null : String(tactic.clickupBigSwingOptionId);
+  if (!swing || String(task?.bigSwing?.optionId ?? "") !== swing) return false;
+  if ([rock.ownBigSwingOptionId, rock.clickupOptionId].filter(Boolean).map(String).includes(swing)) return false;
+  return (rock.tactics ?? []).filter((t) => String(t.clickupBigSwingOptionId ?? "") === swing).length === 1;
+}
+
 
 /**
  * @param {object} args
