@@ -2789,7 +2789,7 @@ function cleanupHtml(info) {
   const btn = (t, field, value, label) => `<button type="button" class="ghost sm" data-bf-set="${esc(field)}" data-value="${esc(value)}" data-id="${esc(t.id)}">${esc(label)}</button>`;
 
   const blocks = [
-    bfBlock("requests", "sev-p1", `${esc(plural(c.requests.length, "request", "requests"))} to triage.`, "Marked New Request or tagged outside-request. Give each a priority and an owner, then set Ready to Start past New Request.",
+    bfBlock("requests", "sev-p1", `${esc(plural(c.requests.length, "request", "requests"))} to triage.`, "Marked New Request or tagged outside-request, with no priority or no owner yet. Give each both; then it is triaged.",
       c.requests.map((t) => bfRow(t, bfControls(t, ["priority", "assignee", "ready"])))),
     bfBlock("urgent", "sev-p1", `${esc(plural(c.urgentNoDate.length, "Urgent ticket has", "Urgent tickets have"))} no due date.`, "Urgent is for work with a date. Set the date, or move it to High.",
       c.urgentNoDate.map((t) => bfRow(t, `${due(t)}${btn(t, "priority", "high", "Move to High")}`))),
@@ -2802,7 +2802,7 @@ function cleanupHtml(info) {
     bfBlock("nopriority", "sev-attention", `${esc(plural(c.noPriority.length, "ticket has", "tickets have"))} no priority.`, "Pick one; Low is fine for anything not this sprint or next.",
       c.noPriority.map((t) => bfRow(t, bfControls(t, ["priority"])))),
     bfBlock("missing", "sev-info", `${esc(plural(c.missing.length, "ticket is", "tickets are"))} missing a field.`, "Every backlog ticket should carry ECOM ROCK, an assignee, Ready to Start and Task Category. Highest priority first.",
-      c.missing.map((t) => bfRow(t, bfControls(t, t.missing), ` · needs ${esc(t.missing.map((m) => missingNames[m]).join(", "))}`))),
+      c.missing.map((t) => bfRow(t, bfControls(t, t.missing), ` · needs ${esc(t.missing.map((m) => (m === "ready" && t.readyToStart?.optionId ? "Ready to Start (still says New Request)" : missingNames[m])).join(", "))}`))),
     bfBlock("stale", "sev-info", `${esc(plural(c.stale.length, "Low ticket has", "Low tickets have"))} sat untouched ${esc(c.staleDays)}+ days.`, "Close what will not happen (sets completed; it can be reopened in ClickUp), or raise its priority if it will.",
       c.stale.map((t) => bfRow(t, `${btn(t, "close", "", "Close")}${bfControls(t, ["priority"])}`, ` · untouched ${esc(t.idleDays)} days${t.ladder ? "" : " · <strong>ladders up to nothing</strong>"}`))),
   ].join("");

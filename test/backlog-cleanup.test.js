@@ -174,7 +174,7 @@ test("ladders up: TACTIC, else a rock, else BAU, else nothing; above Low with no
     ],
     { now },
   );
-  assert.deepEqual(c.offStrategy.map((x) => x.id), ["high-none"], "Low is fine, BAU is BAU, requests are triaged first");
+  assert.deepEqual(c.offStrategy.map((x) => x.id), ["high-none", "req-none"], "Low is fine, BAU is BAU; a triaged request is judged like any ticket");
   assert.deepEqual(c.stale.map((x) => x.id), ["stale-none", "stale-rock"], "laddering up to nothing goes first");
 });
 
@@ -190,4 +190,15 @@ test("the TACTIC field can be set on a backlog ticket", async () => {
   const out = await setBacklogField({ config: cfg, store, token: "pk", taskId: "b1", field: "tactic", value: "opt-t", fetchImpl, now: new Date(now) });
   assert.deepEqual(calls, [{ url: "https://api.clickup.com/api/v2/task/b1/field/F_TAC", body: { value: "opt-t" } }]);
   assert.equal(out.value, "Lead Quiz");
+});
+
+test("a request with a priority and an owner is triaged, whatever its tag or Ready to Start say", async () => {
+  const { needsTriage } = await import("../public/backlog-cleanup.js");
+  const school = t("school", "normal", { tags: ["outside-request"], readyToStart: { optionId: "nr", label: "New Request" } });
+  assert.equal(needsTriage(school), false);
+  assert.equal(needsTriage({ ...school, assignees: [] }), true);
+  assert.equal(needsTriage({ ...school, priority: null }), true);
+  const c = backlogCleanup([school, t("promo", "urgent", { tags: ["outside-request"], dueDate: now + DAY })], { now });
+  assert.equal(c.requests.length, 0);
+  assert.deepEqual(c.missing.map((x) => [x.id, x.missing]), [["school", ["ready"]]], "New Request left in Ready to Start shows as a field to set");
 });

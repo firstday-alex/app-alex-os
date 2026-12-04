@@ -23,12 +23,17 @@ const DAY = 86_400_000;
 const norm = (s) => String(s ?? "").trim().toLowerCase();
 const prio = (t) => (PRIORITIES.includes(norm(t.priority)) ? norm(t.priority) : null);
 
-/** Which of the four fields a ticket is missing, as keys of REQUIRED. */
-export function missingFields(t) {
+/**
+ * Which of the four fields a ticket is missing, as keys of REQUIRED. Ready to Start still
+ * on New Request counts as unset once the ticket is triaged: it says nothing about
+ * whether the work can start.
+ */
+export function missingFields(t, settings = {}) {
   const out = [];
   if (!t.bigSwing?.optionId) out.push("rock");
   if (!(t.assignees ?? []).length) out.push("assignee");
-  if (!t.readyToStart?.optionId) out.push("ready");
+  const newReq = (settings.requestReadyLabels ?? ["New Request"]).map(norm).includes(norm(t.readyToStart?.label));
+  if (!t.readyToStart?.optionId || newReq) out.push("ready");
   if (!t.taskCategory?.optionId) out.push("category");
   return out;
 }
@@ -45,11 +50,20 @@ export function laddersUp(t) {
   return /\bbau\b|business as usual/i.test(String(t.bigSwing.label ?? "")) ? "bau" : "rock";
 }
 
-/** A request still to triage: marked New Request, or carrying a request tag. */
+/** A request: marked New Request, or carrying a request tag. The tag stays for good. */
 export function isRequest(t, settings = {}) {
   const labels = (settings.requestReadyLabels ?? ["New Request"]).map(norm);
   const tags = (settings.requestTags ?? ["outside-request"]).map(norm);
   return labels.includes(norm(t.readyToStart?.label)) || (t.tags ?? []).some((g) => tags.includes(norm(g)));
+}
+
+/**
+ * A request still to triage: nobody has given it a priority and an owner yet (Alex,
+ * 2026-12-03: "it's already assigned and has priority, so why is it set to triage?").
+ * Once both are set it is triaged, whatever its tag or Ready to Start say.
+ */
+export function needsTriage(t, settings = {}) {
+  return isRequest(t, settings) && (!prio(t) || !(t.assignees ?? []).length);
 }
 
 /**
@@ -76,7 +90,7 @@ export function backlogCleanup(items, opts = {}) {
   const nameOf = opts.nameOf ?? ((u) => u.username ?? String(u.id));
   const open = (items ?? []).filter((t) => t.bucket !== "done" && !t.archived && !t.closed);
 
-  const requests = open.filter((t) => isRequest(t, opts));
+  const requests = open.filter((t) => needsTriage(t, opts));
   const urgentNoDate = open.filter((t) => prio(t) === "urgent" && !t.dueDate);
   const noPriority = open.filter((t) => !prio(t));
 
@@ -115,19 +129,19 @@ export function backlogCleanup(items, opts = {}) {
     .sort((a, b) => PRIORITIES.indexOf(prio(a)) - PRIORITIES.indexOf(prio(b)) || (a.dateUpdated ?? 0) - (b.dateUpdated ?? 0));
 
   const missing = open
-    .map((t) => ({ ...t, missing: missingFields(t) }))
+    .map((t) => ({ ...t, missing: missingFields(t, opts) }))
     .filter((t) => t.missing.length)
     .sort((a, b) => PRIORITIES.indexOf(prio(a) ?? "low") - PRIORITIES.indexOf(prio(b) ?? "low") || b.missing.length - a.missing.length);
 
   const stale = open
-    .filter((t) => (prio(t) ?? "low") === "low" && !isRequest(t, opts))
+    .filter((t) => (prio(t) ?? "low") === "low" && !needsTriage(t, opts))
     .map((t) => ({ ...t, idleDays: Math.floor((now - (t.dateUpdated ?? t.dateCreated ?? now)) / DAY) }))
     .filter((t) => t.idleDays >= staleDays)
     .map((t) => ({ ...t, ladder: laddersUp(t) }))
     // Laddering up to nothing first: the clearest to close.
     .sort((a, b) => Number(Boolean(a.ladder)) - Number(Boolean(b.ladder)) || b.idleDays - a.idleDays);
 
-  const complete = open.filter((t) => !missingFields(t).length).length;
+  const complete = open.filter((t) => !missingFields(t, opts).length).length;
   const byLevel = Object.fromEntries([...PRIORITIES, "none"].map((p) => [p, open.filter((t) => (prio(t) ?? "none") === p).length]));
 
   return {
