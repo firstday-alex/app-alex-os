@@ -1,0 +1,76 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { testRoom, pageType } from "../public/test-room.js";
+import { pageTrafficRows } from "../src/collectors/shopify.js";
+
+const rows = [
+  { type: "Homepage", path: "/", sessions: 100000, checkouts: 7000 },
+  { type: "Product", path: "/products/kids-enrichment-vitamin", sessions: 60000, checkouts: 2000 },
+  { type: "Product", path: "/products/tiny-pdp", sessions: 2000, checkouts: 40 },
+  { type: "Custom Page", path: "/pages/tdk-behind-the-science-lp", sessions: 270000, checkouts: 2600 },
+  { type: "Custom Page", path: "/pages/bfcm-sale", sessions: 30000, checkouts: 2500 },
+  { type: "Custom Page", path: "/pages/contact-us", sessions: 90000, checkouts: 5000 },
+];
+const where = (scope, pages = []) => ({ experienceDiff: { where: { scope, pages } } });
+const tests = [
+  { name: "KDE PDP", ...where("pages", [{ path: "/products/kids-enrichment-vitamin", match: "contains" }]) },
+  { name: "Cart", ...where("sitewide") },
+];
+
+test("pageType sorts landing pages into types", () => {
+  assert.equal(pageType("Homepage", "/"), "home");
+  assert.equal(pageType("Product", "/products/x"), "pdp");
+  assert.equal(pageType("Custom Page", "/pages/kde-behind-the-science-lp"), "lp");
+  assert.equal(pageType("Custom Page", "/pages/email-sms-sale"), "sale");
+  assert.equal(pageType("Custom Page", "/pages/contact-us"), "other");
+  assert.equal(pageType("Blog Article", "/blogs/x"), "other");
+});
+
+test("open pages are the ones with enough orders and no test", () => {
+  const r = testRoom({ days: 28, rows }, tests, { maxDays: 28 });
+  assert.deepEqual(r.openPages.map((p) => p.path), ["/", "/pages/tdk-behind-the-science-lp", "/pages/bfcm-sale"]);
+  const pdp = r.types.find((t) => t.key === "pdp");
+  assert.equal(pdp.status, "full");
+  assert.equal(pdp.canCarry, 1);
+  assert.deepEqual(pdp.liveTests, ["KDE PDP"]);
+  assert.equal(r.types.find((t) => t.key === "home").status, "room");
+  assert.equal(r.types.find((t) => t.key === "collection").status, "thin");
+  assert.equal(r.verdict.level, "room");
+  // A utility page is never suggested, whatever its traffic.
+  assert.ok(!r.openPages.some((p) => p.path === "/pages/contact-us"));
+});
+
+test("gate days follow the checkout pace, floored at the gate's minimum days", () => {
+  const r = testRoom({ days: 28, rows }, tests, { maxDays: 28 });
+  const home = r.openPages.find((p) => p.path === "/");
+  assert.equal(home.daysToGate, 7);
+  const tdk = r.openPages.find((p) => p.path === "/pages/tdk-behind-the-science-lp");
+  assert.equal(tdk.daysToGate, Math.ceil(600 / (2600 / 28)));
+});
+
+test("layers show which slot over every page is taken", () => {
+  const r = testRoom({ days: 28, rows }, tests);
+  assert.deepEqual(r.layers.map((l) => [l.scope, l.free]), [["sitewide", false], ["checkout", true]]);
+});
+
+test("without live tests nothing is called open or free", () => {
+  const r = testRoom({ days: 28, rows }, null);
+  assert.equal(r.testsLoaded, false);
+  assert.equal(r.verdict.level, "none");
+  assert.ok(r.layers.every((l) => !l.free));
+});
+
+test("every page tested means full", () => {
+  const all = [{ name: "all", ...where("pages", rows.map((x) => ({ path: x.path, match: "equals" }))) }];
+  assert.equal(testRoom({ days: 28, rows }, all).verdict.level, "full");
+});
+
+test("no traffic yet says so", () => {
+  assert.equal(testRoom(null, tests).verdict.level, "none");
+});
+
+test("pageTrafficRows reads array and object rows", () => {
+  const columns = ["landing_page_type", "landing_page_path", "sessions", "sessions_that_completed_checkout"].map((name) => ({ name }));
+  assert.deepEqual(pageTrafficRows({ columns, rows: [["Homepage", "/", "10", "2"]] }), [{ type: "Homepage", path: "/", sessions: 10, checkouts: 2 }]);
+  assert.deepEqual(pageTrafficRows({ columns, rows: [{ landing_page_type: "Product", landing_page_path: "/products/a", sessions: "5", sessions_that_completed_checkout: "1" }] }), [{ type: "Product", path: "/products/a", sessions: 5, checkouts: 1 }]);
+});

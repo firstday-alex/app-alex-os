@@ -138,6 +138,22 @@ export function parseTable(tableData) {
   return { metrics, types, columns, rowCount: (tableData?.rows ?? []).length };
 }
 
+/** The page-traffic table as rows: { type, path, sessions, checkouts }. Rows come as arrays or objects. */
+export function pageTrafficRows(tableData) {
+  const columns = (tableData?.columns ?? []).map((c) => c.name);
+  return (tableData?.rows ?? [])
+    .map((row) => {
+      const get = (name) => (Array.isArray(row) ? row[columns.indexOf(name)] : row?.[name]);
+      return {
+        type: String(get("landing_page_type") ?? ""),
+        path: String(get("landing_page_path") ?? ""),
+        sessions: toNumber(get("sessions")) ?? 0,
+        checkouts: toNumber(get("sessions_that_completed_checkout")) ?? 0,
+      };
+    })
+    .filter((r) => r.path);
+}
+
 /** Assembles FROM ... SHOW ... WHERE ... SINCE ... UNTIL ... from config. */
 export function buildQuery(config, queryName, windowName) {
   const sc = config.shopify;
@@ -539,10 +555,26 @@ export async function collectShopify({ config: baseConfig, token, env = process.
       })()
     : null;
 
+  // Traffic by landing page, for the Live tests page's "room to test by page type" (Alex,
+  // 2026-12-04: "evaluate if we should be testing more things right now by page type").
+  let pageTraffic = null;
+  const pt = sc.pageTraffic;
+  if (pt) {
+    const query = `FROM sessions SHOW sessions, sessions_that_completed_checkout GROUP BY landing_page_type, landing_page_path SINCE ${pt.since ?? "-28d"} UNTIL ${pt.until ?? "yesterday"} ORDER BY sessions DESC LIMIT ${Number(pt.limit ?? 150)}`;
+    try {
+      const { table } = await runQuery({ config, token, query, logger, fetchImpl, sleep, label: "shopify.pageTraffic", raw: true });
+      pageTraffic = { since: pt.since ?? "-28d", until: pt.until ?? "yesterday", days: pt.days ?? 28, rows: pageTrafficRows(table) };
+    } catch (err) {
+      logger?.warn?.("shopify.query_failed", { query: "pageTraffic", err });
+      failures.push({ query: "pageTraffic", window: "pageTraffic", error: err.message });
+    }
+  }
+
   return {
     source: "shopify",
     takenAt: now.toISOString(),
     funnel,
+    pageTraffic,
     shopDomain: sc.shopDomain,
     currency: sc.currency ?? null,
     primaryWindow: { key: primaryName, label: sc.windows[primaryName].label, days: daysFor[primaryName] },

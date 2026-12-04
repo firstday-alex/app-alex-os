@@ -12,6 +12,7 @@ import { reportHtml } from "./kudos-report.js";
 import { groupStarred } from "./starred.js";
 import { backlogCleanup, oldAndStale, laddersUp, REQUIRED as BACKLOG_REQUIRED } from "./backlog-cleanup.js";
 import { testCapacity, pageLabel } from "./test-capacity.js";
+import { testRoom, pathLabel } from "./test-room.js";
 import { landingPages } from "./landing-pages.js";
 import { buildChanges, buildLastWeekWins, buildStandupUpdate, buildThisWeekWins, changeLine, changesText, lastWeekText, standupUpdateText, windowStart } from "./update-text.js";
 
@@ -8825,11 +8826,11 @@ function renderLiveTests() {
   if (!box || !state.report) return;
   const d = state.report.detail ?? {};
   const ig = d.intelligems;
+  const settings = d.testCapacitySettings ?? {};
   if (!ig?.tests) {
-    box.innerHTML = `<div class="note"><strong>Tests not loaded.</strong> ${esc(state.report.sections?.intelligems?.reason ?? "The Intelligems pull did not run.")}</div>`;
+    box.innerHTML = `<div class="note"><strong>Tests not loaded.</strong> ${esc(state.report.sections?.intelligems?.reason ?? "The Intelligems pull did not run.")}</div>${testRoomHtml(d, null, settings)}`;
     return;
   }
-  const settings = d.testCapacitySettings ?? {};
   const labels = (settings.launchReadyLabels ?? ["Test is Launch Ready"]).map((l) => String(l).toLowerCase());
   const seen = new Set();
   const queue = [
@@ -8894,7 +8895,47 @@ function renderLiveTests() {
       <p class="sub">ClickUp tickets marked Test is Launch Ready, and whether each lands on a page a live test already holds. The overlap is a hint from page paths and names: check before launching.</p>
       ${launch}
     </details>
+    ${testRoomHtml(d, ig.tests, settings)}
     <details class="section"><summary><h2>Pages under test</h2><span class="sec-count">${esc(c.pages.length)}</span></summary>${pages}</details>`;
+}
+
+/** Room to test, by page type: where traffic lands against where tests are live. See test-room.js. */
+function testRoomHtml(d, tests, settings) {
+  const traffic = d.shopify?.pageTraffic;
+  const r = testRoom(traffic, tests, { gate: settings.gate ?? undefined, maxDays: settings.maxDays });
+  const n = (x) => Number(x ?? 0).toLocaleString("en-US");
+  const pc = (x) => `${Math.round((x ?? 0) * 100)}%`;
+  const tone = { room: "sev-info", full: "sev-attention", none: "" }[r.verdict.level] ?? "";
+  const statusChip = {
+    room: '<span class="chip good">room</span>',
+    full: '<span class="chip">full</span>',
+    thin: '<span class="chip">too little traffic</span>',
+    skip: '<span class="meta">not tested</span>',
+  };
+  const rows = r.types
+    .filter((t) => t.pages || t.key !== "other")
+    .map((t) => {
+      const open = t.open.length
+        ? t.open.slice(0, 4).map((p) => `${esc(pathLabel(p.path))} <span class="meta">${n(p.checkouts)} checkouts · gate ~${esc(p.daysToGate)}d</span>`).join("<br>") + (t.open.length > 4 ? `<br><span class="meta">+${t.open.length - 4} more</span>` : "")
+        : "—";
+      const liveNames = t.liveTests.length ? t.liveTests.map((x) => esc(x)).join("<br>") : '<span class="meta">none</span>';
+      const note = t.key === "sale" ? '<br><span class="meta">swings with promotions</span>' : "";
+      return `<tr><td>${esc(t.label)}${note}</td><td>${n(t.sessions)} <span class="meta">${pc(t.sessionShare)}</span></td><td>${n(t.checkouts)} <span class="meta">${pc(t.checkoutShare)}</span></td>
+        <td>${r.testsLoaded ? `${esc(t.underTest)} of ${esc(t.pages)}` : "—"}<br><span class="meta">${esc(t.canCarry)} can carry a test</span></td>
+        <td class="wrap">${r.testsLoaded ? liveNames : "—"}</td><td class="wrap">${r.testsLoaded ? open : "—"}</td><td>${r.testsLoaded ? statusChip[t.status] : "—"}</td></tr>`;
+    })
+    .join("");
+  const layers = r.layers
+    .map((l) => `<li>${l.free ? '<span class="chip good">free</span>' : l.tests.length ? '<span class="chip">taken</span>' : '<span class="chip">unknown</span>'} ${esc(l.label)}${l.tests.length ? `: ${l.tests.map((x) => `"${esc(x)}"`).join(", ")}` : ""}</li>`)
+    .join("");
+  const body = traffic?.rows?.length
+    ? `<div class="scroll"><table><thead><tr><th>Page type</th><th>Sessions</th><th>Checkouts</th><th>Pages under test</th><th>Live there</th><th>Open, enough orders</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="sub">Layers over every page, one test each:</p><ul class="plain">${layers}</ul>
+      <p class="meta">Shopify sessions by landing page, last ${esc(r.days)} days (top ${esc(traffic.rows.length)} pages). Checkouts are sessions that landed on the page and completed checkout. A page can carry a test when, at that pace, two arms reach ${esc(r.gate.minOrdersPerGroup)} orders each within ${esc(r.maxDays)} days. Pages reached mid-session (a PDP clicked from an LP) get more orders than this counts, so the bar is on the safe side.${r.testsLoaded ? ` Tests cover pages with ${pc(r.coveredShare)} of checkouts; ${pc(r.openShare)} land on open pages that could carry one.` : ""}</p>`
+    : "";
+  return `<details class="section" open><summary><h2>Room to test, by page type</h2><span class="sec-count">${esc(r.openPages.length)}</span></summary>
+    <div class="flag ${tone}"><p class="msg"><strong>${r.verdict.level === "room" ? "Room to test more" : r.verdict.level === "full" ? "Covered" : "Not yet"}.</strong> ${esc(r.verdict.text)}</p></div>
+    ${body}</details>`;
 }
 
 function renderMetrics() {

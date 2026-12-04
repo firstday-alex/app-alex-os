@@ -207,5 +207,12 @@
     "since": "startOfMonth(-12m)",
     "until": "endOfMonth(-1m)",
     "_comment_maturity": "Only cohorts old enough to HAVE the horizon month are used, and they are weighted by customer count. A cohort from last month has spent three weeks, not six, and averaging it in drags the figure toward zero while looking like a measurement. Cohorts that were excluded are named in the result rather than quietly dropped."
+  },
+  "pageTraffic": {
+    "since": "-28d",
+    "until": "yesterday",
+    "days": 28,
+    "limit": 150,
+    "_comment": "Sessions and completed checkouts by landing page over the last 28 days, for Live tests > Room to test by page type (Alex, 2026-12-04). Checkouts are sessions that completed checkout after landing on the page: an approximation of the orders a test on that page could read, since a PDP is also reached mid-session."
   }
 }
