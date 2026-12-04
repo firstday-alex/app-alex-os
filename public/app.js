@@ -10,7 +10,7 @@ import { buildAgenda, agendaText } from "./workshop.js";
 import { kudosWeek, kudosPage, kudosFileName, addImages, taskIdOf, winKeyOf } from "./kudos.js";
 import { reportHtml } from "./kudos-report.js";
 import { groupStarred } from "./starred.js";
-import { backlogCleanup, REQUIRED as BACKLOG_REQUIRED } from "./backlog-cleanup.js";
+import { backlogCleanup, oldAndStale, REQUIRED as BACKLOG_REQUIRED } from "./backlog-cleanup.js";
 import { testCapacity, pageLabel } from "./test-capacity.js";
 import { buildChanges, buildLastWeekWins, buildStandupUpdate, buildThisWeekWins, changeLine, changesText, lastWeekText, standupUpdateText, windowStart } from "./update-text.js";
 
@@ -2795,6 +2795,52 @@ function cleanupHtml(info) {
   </details>`;
 }
 
+/* Old and stale: every open ticket, sprint or backlog, untouched 30+ days or created 90+
+   days ago, untouched longest first. Backlog rows can be closed or re-prioritised here;
+   sprint rows link to ClickUp. */
+let osWhere = "all";
+function oldStaleHtml() {
+  const d = state.report?.detail ?? {};
+  const cfg = d.backlogCleanupSettings?.oldStale ?? {};
+  const tickets = [
+    ...(d.clickup?.tasks ?? []).map((t) => ({ ...t, where: "sprint" })),
+    ...(d.backlog?.items ?? []).map((t) => ({ ...t, where: "backlog" })),
+  ];
+  const all = oldAndStale(tickets, { staleDays: cfg.staleDays ?? 30, oldDays: cfg.oldDays ?? 90 });
+  const counts = { all: all.length, backlog: all.filter((t) => t.where === "backlog").length, sprint: all.filter((t) => t.where === "sprint").length };
+  const list = osWhere === "all" ? all : all.filter((t) => t.where === osWhere);
+  const tabs = [["all", "All"], ["backlog", "Backlog"], ["sprint", "Sprint"]]
+    .map(([id, label]) => `<button type="button" class="ghost dod-window${id === osWhere ? " on" : ""}" data-os-where="${id}">${label} <span class="meta">${counts[id]}</span></button>`)
+    .join("");
+  const rows = list
+    .map((t) => {
+      const p = String(t.priority ?? "").toLowerCase();
+      const names = toPeople(t.assignees).map((x) => x.name);
+      const controls = t.where === "backlog" ? `<button type="button" class="ghost sm" data-bf-set="close" data-value="" data-id="${esc(t.id)}">Close</button>${bfControls(t, ["priority"])}` : "";
+      return `<tr data-bf-row="${esc(t.id)}">
+        <td class="wrap">${t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noreferrer">${esc(t.name)}</a>` : esc(t.name)}</td>
+        <td>${esc(t.where)}<br><span class="meta">${esc(t.status ?? "")}</span></td>
+        <td>${p ? `<span class="chip${p === "urgent" ? " bad" : p === "high" ? " warn" : ""}">${esc(PRIO_LABEL[p] ?? p)}</span>` : "—"}</td>
+        <td>${names.length ? initialsHtml(names) : "nobody"}</td>
+        <td><strong>${esc(t.idleDays)}</strong></td>
+        <td>${esc(t.ageDays ?? "—")}</td>
+        <td>${controls}</td></tr>`;
+    })
+    .join("");
+  return `<details class="section" open><summary><h2>Old and stale</h2><span class="sec-count">${esc(all.length)}</span></summary>
+    <p class="sub">Open tickets nobody has touched in ${esc(cfg.staleDays ?? 30)}+ days, or created ${esc(cfg.oldDays ?? 90)}+ days ago, untouched longest first. Close what will not happen; give the rest a priority and a nudge.</p>
+    <div class="dod-windows" role="tablist" aria-label="Where">${tabs}</div>
+    ${list.length ? `<div class="scroll"><table><thead><tr><th>Ticket</th><th>Where</th><th>Priority</th><th>Who</th><th>Untouched (days)</th><th>Age (days)</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="sub">Nothing old or stale here.</p>`}
+  </details>`;
+}
+
+document.addEventListener("click", (event) => {
+  const w = event.target.closest("[data-os-where]");
+  if (!w) return;
+  osWhere = w.dataset.osWhere;
+  renderBacklog();
+});
+
 async function bfSave(id, field, value, el) {
   if (el) el.disabled = true;
   bfNote.text = "Saving to ClickUp…";
@@ -2891,6 +2937,7 @@ function renderBacklog() {
   const off = sortGroups(offRock);
   box.innerHTML = `
     ${cleanupHtml(info)}
+    ${oldStaleHtml()}
     ${state.rocks ? "" : `<p class="sub">Loading the rocks to place each ticket…</p>`}
     <details class="section"><summary><h2>By rock</h2><span class="sec-count">${esc(open.length - off.reduce((n, g) => n + g.tasks.length, 0))}</span></summary>
       ${sortGroups(byRock).map(group).join("") || `<p class="sub">No open backlog ticket reaches a rock yet.</p>`}

@@ -127,3 +127,25 @@ export function backlogCleanup(items, opts = {}) {
     todo: requests.length + urgentNoDate.length + noPriority.length + overCap.reduce((n, g) => n + g.over, 0) + missing.length + stale.length,
   };
 }
+
+/**
+ * Old and stale (Alex, 2026-12-03: "a list of tasks somewhere in there for me to view
+ * that are old / stale"): every open ticket, sprint or backlog, any priority, that nobody
+ * has touched in staleDays or that was created more than oldDays ago. Untouched longest
+ * first. Each carries idleDays, ageDays and why: "stale", "old" or both.
+ *
+ * @param tickets  [{ ...task, where: "sprint" | "backlog" }]
+ */
+export function oldAndStale(tickets, { staleDays = 30, oldDays = 90, now = Date.now() } = {}) {
+  const seen = new Set();
+  return (tickets ?? [])
+    .filter((t) => t.bucket !== "done" && !t.archived && !t.closed && !seen.has(String(t.id)) && seen.add(String(t.id)))
+    .map((t) => {
+      const idleDays = Math.floor((now - (t.dateUpdated ?? t.dateCreated ?? now)) / DAY);
+      const ageDays = t.dateCreated ? Math.floor((now - t.dateCreated) / DAY) : null;
+      const why = [idleDays >= staleDays ? "stale" : null, ageDays != null && ageDays >= oldDays ? "old" : null].filter(Boolean);
+      return { ...t, idleDays, ageDays, why };
+    })
+    .filter((t) => t.why.length)
+    .sort((a, b) => b.idleDays - a.idleDays || (b.ageDays ?? 0) - (a.ageDays ?? 0));
+}

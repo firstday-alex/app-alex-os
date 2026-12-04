@@ -131,6 +131,11 @@
     ],
     "_comment": "Alex, 2026-12-03: Urgent is for dated work only. Per person on the backlog, about 3 High and 3 Normal, the rest Low. Every backlog ticket should carry ECOM ROCK, an assignee, Ready to Start and Task Category. Requests (Ready to Start = New Request, or tagged outside-request) are triaged first. Low tickets untouched this many days are offered for closing.",
     "closeStatus": "completed",
-    "_closeStatus": "The Site Backlog's closed-type status, read live 2026-12-03 (backlog, prioritized / grooming, ..., done, completed). Close on a stale Low ticket sets it; it can be reopened in ClickUp."
+    "_closeStatus": "The Site Backlog's closed-type status, read live 2026-12-03 (backlog, prioritized / grooming, ..., done, completed). Close on a stale Low ticket sets it; it can be reopened in ClickUp.",
+    "oldStale": {
+      "staleDays": 30,
+      "oldDays": 90,
+      "_comment": "Old and stale list on the Backlog page (Alex, 2026-12-03): open sprint and backlog tickets untouched this many days, or created more than oldDays ago."
+    }
   }
 }

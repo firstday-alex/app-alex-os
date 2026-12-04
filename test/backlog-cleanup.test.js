@@ -139,3 +139,20 @@ test("refuses sprint tickets, done tickets, unknown options, off-roster people a
   await assert.rejects(h.set("name", "x"), /cannot be set/);
   assert.equal(h.calls.length, 0);
 });
+
+test("old and stale: open tickets untouched 30+ days or created 90+ days ago, untouched longest first, once each", async () => {
+  const { oldAndStale } = await import("../public/backlog-cleanup.js");
+  const list = oldAndStale(
+    [
+      { id: "a", where: "backlog", bucket: "notStarted", dateUpdated: now - 40 * DAY, dateCreated: now - 50 * DAY },
+      { id: "b", where: "sprint", bucket: "inProgress", dateUpdated: now - 2 * DAY, dateCreated: now - 120 * DAY },
+      { id: "c", where: "backlog", bucket: "notStarted", dateUpdated: now - 95 * DAY, dateCreated: now - 200 * DAY },
+      { id: "d", where: "backlog", bucket: "done", dateUpdated: now - 99 * DAY, dateCreated: now - 300 * DAY },
+      { id: "e", where: "backlog", bucket: "notStarted", dateUpdated: now - DAY, dateCreated: now - 10 * DAY },
+      { id: "c", where: "sprint", bucket: "notStarted", dateUpdated: now - 95 * DAY, dateCreated: now - 200 * DAY },
+    ],
+    { now },
+  );
+  assert.deepEqual(list.map((t) => [t.id, t.why]), [["c", ["stale", "old"]], ["a", ["stale"]], ["b", ["old"]]]);
+  assert.equal(list[0].idleDays, 95);
+});
