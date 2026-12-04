@@ -12,7 +12,7 @@ import { reportHtml } from "./kudos-report.js";
 import { groupStarred } from "./starred.js";
 import { backlogCleanup, oldAndStale, laddersUp, REQUIRED as BACKLOG_REQUIRED } from "./backlog-cleanup.js";
 import { testCapacity, pageLabel } from "./test-capacity.js";
-import { testRoom, pathLabel } from "./test-room.js";
+import { testRoom, pathLabel, targetMatches } from "./test-room.js";
 import { landingPages } from "./landing-pages.js";
 import { buildChanges, buildLastWeekWins, buildStandupUpdate, buildThisWeekWins, changeLine, changesText, lastWeekText, standupUpdateText, windowStart } from "./update-text.js";
 
@@ -8821,6 +8821,16 @@ const PACE_STATE = {
   slow: ["warn", "Too slow to read out"],
 };
 
+/** Open ClickUp tickets marked launch-ready, sprint and backlog, once each. */
+function launchQueue(d, settings) {
+  const labels = (settings.launchReadyLabels ?? ["Test is Launch Ready"]).map((l) => String(l).toLowerCase());
+  const seen = new Set();
+  return [
+    ...(d.clickup?.tasks ?? []).map((t) => ({ ...t, where: "sprint" })),
+    ...(d.backlog?.items ?? []).map((t) => ({ ...t, where: "backlog" })),
+  ].filter((t) => t.bucket !== "done" && labels.includes(String(t.readyToStart?.label ?? "").toLowerCase()) && !seen.has(t.id) && seen.add(t.id));
+}
+
 function renderLiveTests() {
   const box = $("livetests");
   if (!box || !state.report) return;
@@ -8831,12 +8841,7 @@ function renderLiveTests() {
     box.innerHTML = `<div class="note"><strong>Tests not loaded.</strong> ${esc(state.report.sections?.intelligems?.reason ?? "The Intelligems pull did not run.")}</div>${testRoomHtml(d, null, settings)}`;
     return;
   }
-  const labels = (settings.launchReadyLabels ?? ["Test is Launch Ready"]).map((l) => String(l).toLowerCase());
-  const seen = new Set();
-  const queue = [
-    ...(d.clickup?.tasks ?? []).map((t) => ({ ...t, where: "sprint" })),
-    ...(d.backlog?.items ?? []).map((t) => ({ ...t, where: "backlog" })),
-  ].filter((t) => t.bucket !== "done" && labels.includes(String(t.readyToStart?.label ?? "").toLowerCase()) && !seen.has(t.id) && seen.add(t.id));
+  const queue = launchQueue(d, settings);
   const c = testCapacity(ig.tests, queue, { gate: settings.gate ?? undefined, maxDays: settings.maxDays, soonDays: settings.soonDays });
 
   const tone = { fix: "sev-p1", call: "sev-attention", hold: "sev-attention", go: "sev-info", idle: "sev-info" }[c.verdict.level];
@@ -8874,7 +8879,7 @@ function renderLiveTests() {
 
   const launch = c.launch.length
     ? `<ul class="plain">${c.launch
-        .map((l) => `<li>${l.mayOverlap.length ? '<span class="chip warn">may overlap</span>' : '<span class="chip good">clear</span>'} ${l.url ? `<a href="${esc(l.url)}" target="_blank" rel="noreferrer">${esc(l.name)}</a>` : esc(l.name)} <span class="meta">${esc(l.where ?? "")}${l.mayOverlap.length ? ` · shares a page or tag with ${esc(l.mayOverlap.map((n) => `"${n}"`).join(", "))}` : ""}</span></li>`)
+        .map((l) => `<li>${l.mayOverlap.length ? '<span class="chip warn">may overlap</span>' : '<span class="chip good">clear</span>'} ${l.url ? `<a href="${esc(l.url)}" target="_blank" rel="noreferrer">${esc(l.name)}</a>` : esc(l.name)} ${targetingChip(l.targeting, d)} <span class="meta">${esc(l.where ?? "")}${l.mayOverlap.length ? ` · shares a page or tag with ${esc(l.mayOverlap.map((n) => `"${n}"`).join(", "))}` : ""}</span></li>`)
         .join("")}</ul>`
     : `<p class="sub">Nothing in ClickUp has Ready to Start set to ${esc((settings.launchReadyLabels ?? ["Test is Launch Ready"]).join(" or "))}.</p>`;
 
@@ -8892,17 +8897,43 @@ function renderLiveTests() {
       <div class="scroll"><table><thead><tr><th>Test</th><th>Where</th><th>Days</th><th>Orders, smallest arm</th><th>Gate</th><th>State</th></tr></thead><tbody>${rows}</tbody></table></div>
     </details>
     <details class="section" open><summary><h2>Launch queue</h2><span class="sec-count">${esc(c.launch.length)}</span></summary>
-      <p class="sub">ClickUp tickets marked Test is Launch Ready, and whether each lands on a page a live test already holds. The overlap is a hint from page paths and names: check before launching.</p>
+      <p class="sub">ClickUp tickets marked Test is Launch Ready, where each is meant to run (🧪 Test Targeting), and whether that lands on a page a live test already holds. Without Test Targeting the overlap is a guess from the ticket name: set it in ClickUp.</p>
       ${launch}
     </details>
     ${testRoomHtml(d, ig.tests, settings)}
     <details class="section"><summary><h2>Pages under test</h2><span class="sec-count">${esc(c.pages.length)}</span></summary>${pages}</details>`;
 }
 
+/** 🧪 Test Targeting on a launch-queue line, with the page it names in the traffic, or a nudge to set it. */
+function targetingChip(targeting, d) {
+  if (!targeting) return '<span class="chip warn">no Test Targeting</span>';
+  const hits = (d.shopify?.pageTraffic?.rows ?? []).filter((r) => targetMatches(targeting, r.path)).map((r) => pathLabel(r.path));
+  return `<span class="chip">🧪 ${esc(targeting)}</span>${hits.length ? ` <span class="meta">→ ${esc(hits.slice(0, 3).join(", "))}${hits.length > 3 ? ` +${hits.length - 3}` : ""}</span>` : ' <span class="meta">names no page in the traffic; write the page or funnel (e.g. TDK-BTS, /pages/sale)</span>'}`;
+}
+
+/** The pages worth a test that carry none, ranked by checkouts; then big pages too thin to read on orders. */
+function opportunitiesHtml(r, n, pc) {
+  if (!r.testsLoaded) return "";
+  const typeLabel = Object.fromEntries(r.types.map((t) => [t.key, t.label]));
+  const queued = (p) => (p.queued.length ? p.queued.map((q) => (q.url ? `<a href="${esc(q.url)}" target="_blank" rel="noreferrer">${esc(q.name)}</a>` : esc(q.name))).join("<br>") : '<span class="meta">nothing queued</span>');
+  const open = r.openPages.length
+    ? `<div class="scroll"><table><thead><tr><th>Page</th><th>Type</th><th>Sessions</th><th>Checkouts</th><th>Checkout rate</th><th>Gate in</th><th>Queued for it</th></tr></thead><tbody>${r.openPages
+        .map((p) => `<tr><td class="wrap">${esc(pathLabel(p.path))}</td><td>${esc(typeLabel[p.type] ?? p.type)}</td><td>${n(p.sessions)}</td><td>${n(p.checkouts)}</td><td>${p.checkoutRate == null ? "—" : `${(p.checkoutRate * 100).toFixed(1)}%`}</td><td>~${esc(p.daysToGate)} days</td><td class="wrap">${queued(p)}</td></tr>`)
+        .join("")}</tbody></table></div>${r.openCount > r.openPages.length ? `<p class="meta">Top ${esc(r.openPages.length)} of ${esc(r.openCount)}.</p>` : ""}`
+    : `<p class="sub">None: every page with enough orders carries a test.</p>`;
+  const thin = r.bigButThin.length
+    ? `<h3>Big traffic, too few orders to read on orders</h3><p class="sub">Over 10,000 sessions and no test, but under ${esc(r.need)} checkouts in ${esc(r.maxDays)} days. Test these on add to cart or click-through, or fix the page first.</p>
+      <div class="scroll"><table><thead><tr><th>Page</th><th>Type</th><th>Sessions</th><th>Checkouts</th><th>Checkout rate</th><th>Queued for it</th></tr></thead><tbody>${r.bigButThin
+        .map((p) => `<tr><td class="wrap">${esc(pathLabel(p.path))}</td><td>${esc(typeLabel[p.type] ?? p.type)}</td><td>${n(p.sessions)}</td><td>${n(p.checkouts)}</td><td>${p.checkoutRate == null ? "—" : `${(p.checkoutRate * 100).toFixed(1)}%`}</td><td class="wrap">${queued(p)}</td></tr>`)
+        .join("")}</tbody></table></div>`
+    : "";
+  return `<h3>Pages worth a test, carrying none</h3><p class="sub">Enough checkouts to read a test inside ${esc(r.maxDays)} days, biggest first, with any launch-ready ticket whose 🧪 Test Targeting names the page.</p>${open}${thin}`;
+}
+
 /** Room to test, by page type: where traffic lands against where tests are live. See test-room.js. */
 function testRoomHtml(d, tests, settings) {
   const traffic = d.shopify?.pageTraffic;
-  const r = testRoom(traffic, tests, { gate: settings.gate ?? undefined, maxDays: settings.maxDays });
+  const r = testRoom(traffic, tests, { gate: settings.gate ?? undefined, maxDays: settings.maxDays, queue: launchQueue(d, settings) });
   const n = (x) => Number(x ?? 0).toLocaleString("en-US");
   const pc = (x) => `${Math.round((x ?? 0) * 100)}%`;
   const tone = { room: "sev-info", full: "sev-attention", none: "" }[r.verdict.level] ?? "";
@@ -8916,7 +8947,7 @@ function testRoomHtml(d, tests, settings) {
     .filter((t) => t.pages || t.key !== "other")
     .map((t) => {
       const open = t.open.length
-        ? t.open.slice(0, 4).map((p) => `${esc(pathLabel(p.path))} <span class="meta">${n(p.checkouts)} checkouts · gate ~${esc(p.daysToGate)}d</span>`).join("<br>") + (t.open.length > 4 ? `<br><span class="meta">+${t.open.length - 4} more</span>` : "")
+        ? t.open.slice(0, 4).map((p) => `${esc(pathLabel(p.path))} <span class="meta">${n(p.checkouts)} checkouts · gate ~${esc(p.daysToGate)}d</span>${p.queued.length ? ' <span class="chip good">queued</span>' : ""}`).join("<br>") + (t.open.length > 4 ? `<br><span class="meta">+${t.open.length - 4} more</span>` : "")
         : "—";
       const liveNames = t.liveTests.length ? t.liveTests.map((x) => esc(x)).join("<br>") : '<span class="meta">none</span>';
       const note = t.key === "sale" ? '<br><span class="meta">swings with promotions</span>' : "";
@@ -8930,6 +8961,7 @@ function testRoomHtml(d, tests, settings) {
     .join("");
   const body = traffic?.rows?.length
     ? `<div class="scroll"><table><thead><tr><th>Page type</th><th>Sessions</th><th>Checkouts</th><th>Pages under test</th><th>Live there</th><th>Open, enough orders</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${opportunitiesHtml(r, n, pc)}
       <p class="sub">Layers over every page, one test each:</p><ul class="plain">${layers}</ul>
       <p class="meta">Shopify sessions by landing page, last ${esc(r.days)} days (top ${esc(traffic.rows.length)} pages). Checkouts are sessions that landed on the page and completed checkout. A page can carry a test when, at that pace, two arms reach ${esc(r.gate.minOrdersPerGroup)} orders each within ${esc(r.maxDays)} days. Pages reached mid-session (a PDP clicked from an LP) get more orders than this counts, so the bar is on the safe side.${r.testsLoaded ? ` Tests cover pages with ${pc(r.coveredShare)} of checkouts; ${pc(r.openShare)} land on open pages that could carry one.` : ""}</p>`
     : "";

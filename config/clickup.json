@@ -69,6 +69,11 @@
       "id": "505e3b6c-7e30-4c43-af99-a80def3242fe",
       "type": "date",
       "_comment": "📅 Ecom Begin Date. Alex, 2026-12-03: an Urgent ticket needs at least this, not a due date. Id read live 2026-12-03."
+    },
+    "testTargeting": {
+      "id": "558cb882-2a2c-45c7-aadc-45cb7a83251c",
+      "type": "short_text",
+      "_comment": "🧪 Test Targeting: free text naming the funnel or page a test is meant for (\"TDK-BTS\"). Alex, 2026-12-04: it indicates what funnel a launch-ready ticket should be tested on. Read by Live tests to place the launch queue on pages. Id read live 2026-12-04."
     }
   },
   "statusMap": {

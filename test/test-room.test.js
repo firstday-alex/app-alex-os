@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { testRoom, pageType } from "../public/test-room.js";
+import { testRoom, pageType, targetMatches } from "../public/test-room.js";
+import { testCapacity } from "../public/test-capacity.js";
 import { pageTrafficRows } from "../src/collectors/shopify.js";
 
 const rows = [
@@ -73,4 +74,34 @@ test("pageTrafficRows reads array and object rows", () => {
   const columns = ["landing_page_type", "landing_page_path", "sessions", "sessions_that_completed_checkout"].map((name) => ({ name }));
   assert.deepEqual(pageTrafficRows({ columns, rows: [["Homepage", "/", "10", "2"]] }), [{ type: "Homepage", path: "/", sessions: 10, checkouts: 2 }]);
   assert.deepEqual(pageTrafficRows({ columns, rows: [{ landing_page_type: "Product", landing_page_path: "/products/a", sessions: "5", sessions_that_completed_checkout: "1" }] }), [{ type: "Product", path: "/products/a", sessions: 5, checkouts: 1 }]);
+});
+
+test("targetMatches reads the team's shorthand for a page", () => {
+  assert.ok(targetMatches("TDK-BTS", "/pages/tdk-behind-the-science-lp"));
+  assert.ok(!targetMatches("TDK-BTS", "/pages/kde-behind-the-science-lp"));
+  assert.ok(targetMatches("/pages/sale", "/pages/sale"));
+  assert.ok(!targetMatches("/pages/sale", "/pages/bfcm-sale"));
+  assert.ok(targetMatches("Home", "/"));
+  assert.ok(!targetMatches("Bundle Related Probably", "/pages/black-friday-family-bundle"));
+  assert.ok(!targetMatches("", "/"));
+});
+
+test("a launch-ready ticket's targeting places it on its page", () => {
+  const queue = [{ id: "q1", name: "1-Step Quiz", testTargeting: "TDK-BTS" }, { id: "q2", name: "Vague", testTargeting: "Bundle Related Probably" }, { id: "q3", name: "None" }];
+  const r = testRoom({ days: 28, rows }, tests, { queue });
+  assert.deepEqual(r.openPages.find((p) => p.path === "/pages/tdk-behind-the-science-lp").queued.map((q) => q.id), ["q1"]);
+  assert.deepEqual(r.unplaced.map((q) => q.id), ["q2", "q3"]);
+});
+
+test("big pages too thin to read on orders are listed apart", () => {
+  const thin = [...rows, { type: "Custom Page", path: "/pages/tgs-skin-sales-lp", sessions: 35000, checkouts: 127 }];
+  const r = testRoom({ days: 28, rows: thin }, tests);
+  assert.deepEqual(r.bigButThin.map((p) => p.path), ["/pages/tgs-skin-sales-lp"]);
+  assert.ok(!r.openPages.some((p) => p.path === "/pages/tgs-skin-sales-lp"));
+});
+
+test("launch queue: Test Targeting on a live test's page is a may-overlap", () => {
+  const live = [{ name: "[KDE-BTS] vs Gridwall", daysRunning: 10, groups: [], experienceDiff: { where: { scope: "pages", pages: [{ path: "/pages/kde-behind-the-science-lp", match: "equals" }] } } }];
+  const c = testCapacity(live, [{ id: "a", name: "Quiz funnel", testTargeting: "KDE-BTS" }, { id: "b", name: "Quiz funnel two", testTargeting: "TDK-BTS" }]);
+  assert.deepEqual(c.launch.map((l) => [l.id, l.mayOverlap.length > 0, l.targeting]), [["a", true, "KDE-BTS"], ["b", false, "TDK-BTS"]]);
 });

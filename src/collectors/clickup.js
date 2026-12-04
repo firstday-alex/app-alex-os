@@ -316,6 +316,14 @@ export function dropdownOn(task, fieldId) {
   return hit ? { optionId: String(hit.id), label: hit.name ?? null } : { optionId: String(field.value), label: null, unresolved: true };
 }
 
+/** A text custom field's value, trimmed, or null. */
+export function textOn(task, fieldId) {
+  if (!fieldId) return null;
+  const f = (task.custom_fields ?? []).find((x) => x.id === fieldId);
+  const v = f?.value == null ? "" : String(f.value).trim();
+  return v || null;
+}
+
 /** A date field on a raw task as epoch ms, or null when unset. */
 export function dateOn(task, fieldId) {
   if (!fieldId) return null;
@@ -544,6 +552,7 @@ export async function collectClickUp({ config, token, store, logger, fetchImpl, 
     taskCategory: dropdownOn(task, categoryFieldId),
     requestor: usersOn(task, requestorFieldId),
     ecomBeginDate: dateOn(task, config.clickup.customFields?.ecomBeginDate?.id),
+    testTargeting: textOn(task, config.clickup.customFields?.testTargeting?.id),
   }));
 
   const { comments, fetched } = await fetchCommentsForChanged({
@@ -592,6 +601,7 @@ export async function collectClickUp({ config, token, store, logger, fetchImpl, 
             taskCategory: dropdownOn(task, categoryId),
             requestor: usersOn(task, config.clickup.customFields?.requestor?.id),
             ecomBeginDate: dateOn(task, config.clickup.customFields?.ecomBeginDate?.id),
+            testTargeting: textOn(task, config.clickup.customFields?.testTargeting?.id),
           }))
         : null;
       backlogOptions = pulled

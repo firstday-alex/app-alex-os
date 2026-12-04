@@ -42,6 +42,30 @@ export function pageType(type, path) {
   return "other";
 }
 
+// Shorthands the team writes in 🧪 Test Targeting, spelled out as they appear in paths.
+const EXPAND = { bts: ["behind", "science"], pdp: [], lp: [], hp: ["home"], fbb: ["family", "bundle", "builder"] };
+const FILLER = new Set(["the", "and", "of", "a", "to", "page", "pages", "test", "funnel", "on"]);
+const words = (s) => String(s ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !FILLER.has(w));
+
+/**
+ * Whether a ticket's 🧪 Test Targeting names this page (Alex, 2026-12-04: it indicates what
+ * funnel a test should run on). A path in the text must match; otherwise every word of it,
+ * shorthands spelled out ("TDK-BTS" → tdk, behind, science), must be in the path. "Home"
+ * names the home page. Loose text ("Bundle Related Probably") matches nothing, and says so.
+ */
+export function targetMatches(text, path) {
+  const t = String(text ?? "").toLowerCase();
+  const p = String(path ?? "").toLowerCase();
+  if (!t.trim() || !p) return false;
+  const paths = [...t.matchAll(/\/(?:pages|products|collections)\/[a-z0-9-]+/g)].map((m) => m[0]);
+  if (paths.length) return paths.some((x) => p === x || p.startsWith(`${x}/`));
+  const want = words(t).flatMap((w) => EXPAND[w] ?? [w]);
+  if (!want.length) return false;
+  if (p === "/") return want.every((w) => w === "home" || w === "homepage");
+  const have = new Set(words(p));
+  return want.every((w) => have.has(w));
+}
+
 /** Whether a test's page rule matches a path; "contains" and "endsWith" are read loosely. */
 function onPage(rule, path) {
   const r = String(rule.path ?? "").toLowerCase();
@@ -56,7 +80,8 @@ function onPage(rule, path) {
 /**
  * @param traffic  report.detail.shopify.pageTraffic: { days, rows: [{ type, path, sessions, checkouts }] }
  * @param tests    report.detail.intelligems.tests, each with experienceDiff.where (or null when not loaded)
- * @param opts     { gate: { minDaysRunning, minOrdersPerGroup }, maxDays, top }
+ * @param opts     { gate: { minDaysRunning, minOrdersPerGroup }, maxDays, top, queue, minSessions }
+ *                 queue: launch-ready tickets [{ id, name, url, testTargeting }], placed on pages by targeting
  */
 export function testRoom(traffic, tests, opts = {}) {
   const gate = { minDaysRunning: 7, minOrdersPerGroup: 300, ...(opts.gate ?? {}) };
@@ -65,6 +90,7 @@ export function testRoom(traffic, tests, opts = {}) {
   const need = gate.minOrdersPerGroup * ARMS;
   const rows = traffic?.rows ?? [];
   const testsLoaded = Array.isArray(tests);
+  const queue = opts.queue ?? [];
   const live = (tests ?? []).map((t) => ({ name: t.name, url: t.consoleUrl ?? null, where: t.experienceDiff?.where ?? null }));
 
   const totalSessions = rows.reduce((n, r) => n + (r.sessions ?? 0), 0);
@@ -85,6 +111,7 @@ export function testRoom(traffic, tests, opts = {}) {
       // Utility pages and the like are never suggested, whatever their traffic.
       canCarry: type !== "other" && daysToGate != null && daysToGate <= maxDays,
       tests: on.map((t) => t.name),
+      queued: queue.filter((q) => targetMatches(q.testTargeting, r.path)).map((q) => ({ id: q.id, name: q.name, url: q.url ?? null })),
     };
   });
 
@@ -126,6 +153,12 @@ export function testRoom(traffic, tests, opts = {}) {
   const layers = [layer("sitewide", "Site-wide (cart, header, every page)"), layer("checkout", "Checkout and shipping")];
 
   const openPages = pages.filter((p) => p.canCarry && !p.tests.length).sort((a, b) => b.checkouts - a.checkouts);
+  // Lots of visitors, too few orders to read a test on orders in time: candidates for a
+  // test judged on add to cart or click-through instead, or for fixing the page first.
+  const minSessions = opts.minSessions ?? 10000;
+  const bigButThin = testsLoaded
+    ? pages.filter((p) => p.type !== "other" && !p.tests.length && !p.canCarry && p.sessions >= minSessions).sort((a, b) => b.sessions - a.sessions)
+    : [];
   const coveredCheckouts = pages.filter((p) => p.tests.length).reduce((n, p) => n + p.checkouts, 0);
   const openCheckouts = openPages.reduce((n, p) => n + p.checkouts, 0);
 
@@ -152,7 +185,11 @@ export function testRoom(traffic, tests, opts = {}) {
     openShare: totalCheckouts ? openCheckouts / totalCheckouts : 0,
     types,
     layers,
-    openPages: openPages.slice(0, opts.top ?? 10),
+    openPages: openPages.slice(0, opts.top ?? 25),
+    openCount: openPages.length,
+    bigButThin: bigButThin.slice(0, opts.top ?? 25),
+    // Launch-ready tickets whose targeting names no page in the traffic: to place by hand.
+    unplaced: queue.filter((q) => !pages.some((p) => targetMatches(q.testTargeting, p.path))).map((q) => ({ id: q.id, name: q.name, url: q.url ?? null, testTargeting: q.testTargeting ?? null })),
     verdict,
   };
 }

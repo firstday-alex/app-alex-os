@@ -14,6 +14,8 @@
 // orders per arm): when each test will pass it, and which will not pass it inside the
 // longest a test should run (maxDays). Pure; the page renders what this returns.
 
+import { targetMatches } from "./test-room.js";
+
 const DAY = 86_400_000;
 const STOP = new Set(["test", "tests", "launch", "queue", "dev", "lp", "build", "exp", "design", "plan", "bug", "ab", "offer", "the", "and", "vs", "v1", "v2", "v3", "v4", "new", "page", "pages", "products", "with", "for", "on", "of", "a", "to", "us", "online", "store", "site", "wide", "sitewide"]);
 
@@ -156,13 +158,16 @@ export function testCapacity(tests, queue = [], opts = {}) {
     // A hint, not a verdict: the ticket names a page the test uses, shares a bracket tag
     // with it ("[KDE-PDP]"), or shares two or more words with a page it runs on or sends
     // traffic to ("Family Bundle Builder" and /pages/family-bundle-builder-gridwall).
+    // 🧪 Test Targeting, when set, is the ticket's own word on where it runs: read first.
+    const targeting = q.testTargeting ?? null;
     const hits = live.filter((t) => {
+      if (targeting && [...t.pages.map((x) => x.path), ...t.sends].some((path) => targetMatches(targeting, path))) return true;
       if (paths.some((p) => [...t.pages, ...t.sends.map((x) => ({ path: x, match: "equals" }))].some((tp) => samePage({ path: p, match: "equals" }, tp)))) return true;
       if (bracketTokens(q.name).some((w) => t.words.has(w))) return true;
       return [...words].filter((w) => t.pageWords.has(w)).length >= 2;
     });
     const why = hits.map((t) => t.name);
-    return { id: q.id, name: q.name, url: q.url ?? null, where: q.where ?? null, mayOverlap: why, clear: !why.length && words.size > 0 };
+    return { id: q.id, name: q.name, url: q.url ?? null, where: q.where ?? null, targeting, mayOverlap: why, clear: !why.length && words.size > 0 };
   });
 
   // The call.
