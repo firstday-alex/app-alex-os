@@ -75,6 +75,9 @@ export function rowsFromConfig(pageCodes) {
   return rows;
 }
 
+/** A code as the table keys it: upper case, spaces and underscores as dashes ("Probiotic PDP" → PROBIOTIC-PDP). */
+export const codeKey = (text) => String(text ?? "").trim().toUpperCase().replace(/[\s_]+/g, "-").replace(/\s*-[\s-]*/g, "-").replace(/^-+|-+$/g, "");
+
 /**
  * Rows back into the shape resolveCode reads. A row named PRODUCT-SURFACE (TDK-PDP,
  * KDE-BTS, KCM-SALE) files under that product, so codes combine (KDE-TDK-PDP) and a bare
@@ -83,7 +86,7 @@ export function rowsFromConfig(pageCodes) {
 export function codesFromRows(rows) {
   const codes = { products: {}, surfaces: { ...SURFACES }, groups: {} };
   for (const r of rows ?? []) {
-    const code = String(r.code ?? "").trim().toUpperCase();
+    const code = codeKey(r.code);
     if (!code) continue;
     const m = code.match(/^([A-Z0-9]+)-(PDPS?|BTS-LP|BTS|LP|SALE)$/);
     if (m && !r.layer) {
@@ -126,7 +129,7 @@ export function resolveCode(text, codes, knownPaths = []) {
   if (!codes || !String(text ?? "").trim()) return null;
   const key = String(text).trim().toUpperCase().replace(/[\s_]+/g, "-").replace(/-+/g, "-").replace(/^BROAD-(?!PDP$)/, "");
   const groups = codes.groups ?? {};
-  const g = groups[key] ?? groups[String(text).trim().toUpperCase().replace(/\s+/g, "-")] ?? LAYER_WORDS[key];
+  const g = groups[key] ?? groups[codeKey(text)] ?? LAYER_WORDS[key];
   if (g) return g.layer ? { rules: [], layer: g.layer } : { rules: g.pages ?? [], layer: null };
   const parts = key.split("-").filter(Boolean);
   const surfaces = codes.surfaces ?? {};

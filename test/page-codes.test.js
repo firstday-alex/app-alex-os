@@ -65,3 +65,11 @@ test("the store seeds from config, saves with a version, refuses a stale one, an
   assert.equal(audit.length, 1);
   assert.deepEqual(backend.m.get(audit[0]).changes.map((c) => [c.code, c.change]), [["TGS-SALE", "added"]]);
 });
+
+test("a code typed with spaces is saved with dashes and found either way", () => {
+  const rows = normalizeRows([{ code: "Gift box  PDP", pages: "/products/gift-box" }]);
+  assert.equal(rows[0].code, "GIFT-BOX-PDP");
+  const codes = codesFromRows([{ code: "Gift box PDP", pages: ["/products/gift-box"] }]);
+  assert.deepEqual(resolveCode("[Gift Box PDP]".slice(1, -1), codes).rules.map((r) => r.path), ["/products/gift-box"]);
+  assert.deepEqual(resolveCode("gift-box-pdp", codes).rules.map((r) => r.path), ["/products/gift-box"]);
+});

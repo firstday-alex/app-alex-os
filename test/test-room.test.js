@@ -180,3 +180,9 @@ test("codes ignore capitalization: [Cart], [CART], [cart], Tdk-Pdp", () => {
   assert.deepEqual(resolveCode("Tdk-Pdp", codes).rules, resolveCode("TDK-PDP", codes).rules);
   assert.equal(targetMatches("[tdk-pdp]", "/products/teens-kickstart-vitamin", codes), true);
 });
+
+test("space, dash and underscore are the same in a code: [Probiotic PDP] = Probiotic-PDP", () => {
+  for (const tag of ["Probiotic PDP", "Probiotic-PDP", "probiotic_pdp", "Probiotic - PDP"]) assert.equal(resolveCode(tag, codes)?.rules.length, 5, tag);
+  assert.equal(targetMatches("[Probiotic PDP]", "/products/kids-belly-biotic", codes), true);
+  assert.equal(targetMatches("TDK BTS", "/pages/tdk-behind-the-science-lp", codes), true);
+});

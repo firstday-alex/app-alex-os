@@ -7,7 +7,7 @@
 // was based on, and a stale one is refused rather than overwriting another edit. Every save
 // is recorded under intelligems/page-codes-audit/.
 
-import { rowsFromConfig } from "../../public/test-room.js";
+import { rowsFromConfig, codeKey } from "../../public/test-room.js";
 
 const DOC_KEY = "intelligems/page-codes.json";
 const AUDIT_PREFIX = "intelligems/page-codes-audit";
@@ -27,7 +27,7 @@ export function normalizeRows(rows) {
   const seen = new Set();
   return rows
     .map((r, i) => {
-      const code = String(r?.code ?? "").trim().toUpperCase().replace(/\s+/g, "-");
+      const code = codeKey(r?.code);
       const pages = (Array.isArray(r?.pages) ? r.pages : String(r?.pages ?? "").split(/[\n,]+/))
         .map((p) => String(p).trim())
         .filter(Boolean)
