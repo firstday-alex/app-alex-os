@@ -5437,7 +5437,11 @@ function supabaseRocksHtml(rocks, { ticketsFor, peopleById, swingById }) {
   const ordered = [...rocks.filter((r) => !r.bau), ...rocks.filter((r) => r.bau)];
   return `
     <div class="sb-bar">
-      <span class="meta">${esc(meta.team ?? "")} rocks, ${esc(meta.quarter ?? "")}, from Supabase${meta.takenAt ? ` · read ${esc(new Date(meta.takenAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))}` : ""}. Edit rocks and tactics in the standup app.</span>
+      <span class="meta">${esc(meta.team ?? "")} rocks, ${esc(meta.quarter ?? "")}, from Supabase${meta.takenAt ? ` · read ${esc(new Date(meta.takenAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))}` : ""}. Edit rocks and tactics in the standup app.${
+        state.report?.generatedAt
+          ? ` Tickets as of ${esc(new Date(state.report.generatedAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))}: changes made in ClickUp since then show after Refresh.`
+          : ""
+      }</span>
       <button type="button" class="${editingLinks ? "" : "ghost "}sm" data-toggle-links>${editingLinks ? "Done editing" : "Edit links"}</button>
     </div>
     ${editingLinks ? '<p class="meta">Set who owns each tactic and the ClickUp Big Swing its tickets use. Each change saves as you pick it.</p>' : ""}
