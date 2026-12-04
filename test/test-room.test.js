@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { testRoom, pageType, targetMatches } from "../public/test-room.js";
+import { testRoom, pageType, targetMatches, resolveCode } from "../public/test-room.js";
 import { testCapacity } from "../public/test-capacity.js";
 import { pageTrafficRows } from "../src/collectors/shopify.js";
 
@@ -104,4 +104,35 @@ test("launch queue: Test Targeting on a live test's page is a may-overlap", () =
   const live = [{ name: "[KDE-BTS] vs Gridwall", daysRunning: 10, groups: [], experienceDiff: { where: { scope: "pages", pages: [{ path: "/pages/kde-behind-the-science-lp", match: "equals" }] } } }];
   const c = testCapacity(live, [{ id: "a", name: "Quiz funnel", testTargeting: "KDE-BTS" }, { id: "b", name: "Quiz funnel two", testTargeting: "TDK-BTS" }]);
   assert.deepEqual(c.launch.map((l) => [l.id, l.mayOverlap.length > 0, l.targeting]), [["a", true, "KDE-BTS"], ["b", false, "TDK-BTS"]]);
+});
+
+import fs from "node:fs";
+const codes = JSON.parse(fs.readFileSync(new URL("../config/intelligems.json", import.meta.url))).pageCodes;
+
+test("resolveCode reads product-surface codes from the table", () => {
+  assert.deepEqual(resolveCode("TDK-PDP", codes).rules.map((r) => r.path), ["/products/teens-kickstart-vitamin"]);
+  assert.deepEqual(resolveCode("kde-bts", codes).rules.map((r) => r.path), ["/pages/kde-behind-the-science-lp"]);
+  assert.deepEqual(resolveCode("KCM-Sale", codes).rules.map((r) => r.path), ["/pages/kcm-sale-producthero-lp"]);
+  assert.deepEqual(resolveCode("Broad-KDE-TDK-PDPs", codes).rules.map((r) => r.path).sort(), ["/products/kids-enrichment-vitamin", "/products/teens-kickstart-vitamin"]);
+  assert.deepEqual(resolveCode("TDK", codes).rules.map((r) => r.path).sort(), ["/pages/tdk-behind-the-science-lp", "/products/teens-kickstart-vitamin"]);
+  assert.equal(resolveCode("Probiotic PDP", codes).rules.length, 5);
+  assert.equal(resolveCode("CART", codes).layer, "sitewide");
+  assert.equal(resolveCode("PEACHY", codes), null);
+  assert.equal(resolveCode("XYZ-PDP", codes), null);
+  // An unlisted BTS page found in traffic still resolves.
+  assert.deepEqual(resolveCode("ABC-BTS", codes, ["/pages/abc-behind-the-science-lp"]).rules.map((r) => r.path), ["/pages/abc-behind-the-science-lp"]);
+});
+
+test("Test Targeting with a code places the ticket on its page", () => {
+  assert.ok(targetMatches("TDK-PDP", "/products/teens-kickstart-vitamin", codes));
+  assert.ok(!targetMatches("TDK-PDP", "/pages/tdk-behind-the-science-lp", codes));
+  assert.ok(targetMatches("TDK-BTS, KDE-PDP", "/products/kids-enrichment-vitamin", codes));
+  assert.ok(targetMatches("HP", "/", codes));
+  assert.ok(targetMatches("Broad-PDP", "/products/kids-daily-focus", codes));
+});
+
+test("launch queue: a code in the ticket name stands in when Test Targeting is empty", () => {
+  const live = [{ name: "[Teens Multi PDP] Stack", daysRunning: 5, groups: [], experienceDiff: { where: { scope: "pages", pages: [{ path: "/products/teens-kickstart-vitamin", match: "endsWith" }] } } }];
+  const c = testCapacity(live, [{ id: "x", name: "[TDK-PDP] New buy box" }, { id: "y", name: "[KCM-PDP] Price per gummy v2" }], { codes });
+  assert.deepEqual(c.launch.map((l) => [l.id, l.mayOverlap.length > 0]), [["x", true], ["y", false]]);
 });

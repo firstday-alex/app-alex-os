@@ -12,7 +12,7 @@ import { reportHtml } from "./kudos-report.js";
 import { groupStarred } from "./starred.js";
 import { backlogCleanup, oldAndStale, laddersUp, REQUIRED as BACKLOG_REQUIRED } from "./backlog-cleanup.js";
 import { testCapacity, pageLabel } from "./test-capacity.js";
-import { testRoom, pathLabel, targetMatches } from "./test-room.js";
+import { testRoom, pathLabel, targetMatches, resolveCode } from "./test-room.js";
 import { landingPages } from "./landing-pages.js";
 import { buildChanges, buildLastWeekWins, buildStandupUpdate, buildThisWeekWins, changeLine, changesText, lastWeekText, standupUpdateText, windowStart } from "./update-text.js";
 
@@ -8838,11 +8838,11 @@ function renderLiveTests() {
   const ig = d.intelligems;
   const settings = d.testCapacitySettings ?? {};
   if (!ig?.tests) {
-    box.innerHTML = `<div class="note"><strong>Tests not loaded.</strong> ${esc(state.report.sections?.intelligems?.reason ?? "The Intelligems pull did not run.")}</div>${testRoomHtml(d, null, settings)}`;
+    box.innerHTML = `<div class="note"><strong>Tests not loaded.</strong> ${esc(state.report.sections?.intelligems?.reason ?? "The Intelligems pull did not run.")}</div>${testRoomHtml(d, null, settings)}${pageCodesHtml(settings.pageCodes, d)}`;
     return;
   }
   const queue = launchQueue(d, settings);
-  const c = testCapacity(ig.tests, queue, { gate: settings.gate ?? undefined, maxDays: settings.maxDays, soonDays: settings.soonDays });
+  const c = testCapacity(ig.tests, queue, { gate: settings.gate ?? undefined, maxDays: settings.maxDays, soonDays: settings.soonDays, codes: settings.pageCodes });
 
   const tone = { fix: "sev-p1", call: "sev-attention", hold: "sev-attention", go: "sev-info", idle: "sev-info" }[c.verdict.level];
   const head = { fix: "Fix first", call: "Call before you launch", hold: "Hold", go: "Yes, there is room", idle: "Room, but nothing queued" }[c.verdict.level];
@@ -8879,7 +8879,7 @@ function renderLiveTests() {
 
   const launch = c.launch.length
     ? `<ul class="plain">${c.launch
-        .map((l) => `<li>${l.mayOverlap.length ? '<span class="chip warn">may overlap</span>' : '<span class="chip good">clear</span>'} ${l.url ? `<a href="${esc(l.url)}" target="_blank" rel="noreferrer">${esc(l.name)}</a>` : esc(l.name)} ${targetingChip(l.targeting, d)} <span class="meta">${esc(l.where ?? "")}${l.mayOverlap.length ? ` · shares a page or tag with ${esc(l.mayOverlap.map((n) => `"${n}"`).join(", "))}` : ""}</span></li>`)
+        .map((l) => `<li>${l.mayOverlap.length ? '<span class="chip warn">may overlap</span>' : '<span class="chip good">clear</span>'} ${l.url ? `<a href="${esc(l.url)}" target="_blank" rel="noreferrer">${esc(l.name)}</a>` : esc(l.name)} ${targetingChip(l.targeting, d, l.aim)} <span class="meta">${esc(l.where ?? "")}${l.mayOverlap.length ? ` · shares a page or tag with ${esc(l.mayOverlap.map((n) => `"${n}"`).join(", "))}` : ""}</span></li>`)
         .join("")}</ul>`
     : `<p class="sub">Nothing in ClickUp has Ready to Start set to ${esc((settings.launchReadyLabels ?? ["Test is Launch Ready"]).join(" or "))}.</p>`;
 
@@ -8901,14 +8901,54 @@ function renderLiveTests() {
       ${launch}
     </details>
     ${testRoomHtml(d, ig.tests, settings)}
+    ${pageCodesHtml(settings.pageCodes, d)}
     <details class="section"><summary><h2>Pages under test</h2><span class="sec-count">${esc(c.pages.length)}</span></summary>${pages}</details>`;
 }
 
+/** The page-code lookup table (config intelligems.pageCodes), for writing test names and 🧪 Test Targeting. */
+function pageCodesHtml(codes, d) {
+  if (!codes) return "";
+  const surfaceName = { pdp: "PDP", bts: "BTS", sale: "Sale" };
+  const rule = (r) => esc(r.match === "startsWith" ? `every ${r.path}…` : pathLabel(r.path));
+  const rows = [];
+  for (const [code, p] of Object.entries(codes.products ?? {})) {
+    if (code.startsWith("_")) continue;
+    for (const [surface, paths] of Object.entries(p)) {
+      if (surface.startsWith("_")) continue;
+      rows.push([`${code}-${surfaceName[surface] ?? surface.toUpperCase()}`, paths.map((x) => esc(pathLabel(x))).join("<br>"), p._evidence ?? ""]);
+    }
+  }
+  // BTS landing pages found in traffic that the table does not list yet.
+  const listed = new Set(rows.map((r) => r[0]));
+  for (const r of d.shopify?.pageTraffic?.rows ?? []) {
+    const m = r.path.match(/^\/pages\/([a-z0-9]+)-behind-the-science-lp$/);
+    if (m && !listed.has(`${m[1].toUpperCase()}-BTS`)) rows.push([`${m[1].toUpperCase()}-BTS`, esc(pathLabel(r.path)), "from the page slug, in traffic"]);
+  }
+  for (const [code, g] of Object.entries(codes.groups ?? {})) {
+    if (code.startsWith("_")) continue;
+    rows.push([code, g.layer ? `every page (${esc(g.layer)})` : (g.pages ?? []).map(rule).join("<br>"), g._evidence ?? ""]);
+  }
+  return `<details class="section"><summary><h2>Page codes</h2><span class="sec-count">${esc(rows.length)}</span></summary>
+    <p class="sub">The codes used in Intelligems test names ([TDK-PDP]) and in ClickUp's 🧪 Test Targeting, and the pages each means. Codes combine: KDE-TDK-PDP is both product pages. Edit in <code>config/intelligems.json</code> → pageCodes.</p>
+    <div class="scroll"><table><thead><tr><th>Code</th><th>Pages</th><th>Source</th></tr></thead><tbody>${rows
+      .map(([c, pages, ev]) => `<tr><td><strong>${esc(c)}</strong></td><td class="wrap">${pages}</td><td class="wrap meta">${esc(ev)}</td></tr>`)
+      .join("")}</tbody></table></div></details>`;
+}
+
 /** 🧪 Test Targeting on a launch-queue line, with the page it names in the traffic, or a nudge to set it. */
-function targetingChip(targeting, d) {
-  if (!targeting) return '<span class="chip warn">no Test Targeting</span>';
-  const hits = (d.shopify?.pageTraffic?.rows ?? []).filter((r) => targetMatches(targeting, r.path)).map((r) => pathLabel(r.path));
-  return `<span class="chip">🧪 ${esc(targeting)}</span>${hits.length ? ` <span class="meta">→ ${esc(hits.slice(0, 3).join(", "))}${hits.length > 3 ? ` +${hits.length - 3}` : ""}</span>` : ' <span class="meta">names no page in the traffic; write the page or funnel (e.g. TDK-BTS, /pages/sale)</span>'}`;
+function targetingChip(targeting, d, aim = null) {
+  const codes = d.testCapacitySettings?.pageCodes ?? null;
+  const rows = d.shopify?.pageTraffic?.rows ?? [];
+  const known = rows.map((r) => r.path);
+  if (!targeting) {
+    // A code in the ticket name the table knows still places it, but the field should carry it.
+    const fromName = aim ? rows.filter((r) => targetMatches(aim, r.path, codes, known)).map((r) => pathLabel(r.path)) : [];
+    return `<span class="chip warn">no Test Targeting</span>${fromName.length ? ` <span class="meta">name says ${esc(aim)} → ${esc(fromName.slice(0, 3).join(", "))}</span>` : ""}`;
+  }
+  const layer = resolveCode(targeting, codes, known)?.layer;
+  if (layer) return `<span class="chip">🧪 ${esc(targeting)}</span> <span class="meta">→ every page (${esc(layer)})</span>`;
+  const hits = rows.filter((r) => targetMatches(targeting, r.path, codes, known)).map((r) => pathLabel(r.path));
+  return `<span class="chip">🧪 ${esc(targeting)}</span>${hits.length ? ` <span class="meta">→ ${esc(hits.slice(0, 3).join(", "))}${hits.length > 3 ? ` +${hits.length - 3}` : ""}</span>` : ' <span class="meta">names no page; use a page code (TDK-PDP, KDE-BTS, HP; see Page codes below) or a path</span>'}`;
 }
 
 /** The pages worth a test that carry none, ranked by checkouts; then big pages too thin to read on orders. */
@@ -8933,7 +8973,7 @@ function opportunitiesHtml(r, n, pc) {
 /** Room to test, by page type: where traffic lands against where tests are live. See test-room.js. */
 function testRoomHtml(d, tests, settings) {
   const traffic = d.shopify?.pageTraffic;
-  const r = testRoom(traffic, tests, { gate: settings.gate ?? undefined, maxDays: settings.maxDays, queue: launchQueue(d, settings) });
+  const r = testRoom(traffic, tests, { gate: settings.gate ?? undefined, maxDays: settings.maxDays, queue: launchQueue(d, settings), codes: settings.pageCodes });
   const n = (x) => Number(x ?? 0).toLocaleString("en-US");
   const pc = (x) => `${Math.round((x ?? 0) * 100)}%`;
   const tone = { room: "sev-info", full: "sev-attention", none: "" }[r.verdict.level] ?? "";

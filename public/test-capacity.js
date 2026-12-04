@@ -14,7 +14,7 @@
 // orders per arm): when each test will pass it, and which will not pass it inside the
 // longest a test should run (maxDays). Pure; the page renders what this returns.
 
-import { targetMatches } from "./test-room.js";
+import { targetMatches, resolveCode } from "./test-room.js";
 
 const DAY = 86_400_000;
 const STOP = new Set(["test", "tests", "launch", "queue", "dev", "lp", "build", "exp", "design", "plan", "bug", "ab", "offer", "the", "and", "vs", "v1", "v2", "v3", "v4", "new", "page", "pages", "products", "with", "for", "on", "of", "a", "to", "us", "online", "store", "site", "wide", "sitewide"]);
@@ -88,7 +88,7 @@ export function pace(test, { gate, maxDays, now }) {
 /**
  * @param tests   report.detail.intelligems.tests
  * @param queue   open ClickUp tickets marked launch-ready (sprint and backlog)
- * @param opts    { gate: { minDaysRunning, minOrdersPerGroup }, maxDays, soonDays, now }
+ * @param opts    { gate: { minDaysRunning, minOrdersPerGroup }, maxDays, soonDays, now, codes }
  */
 export function testCapacity(tests, queue = [], opts = {}) {
   const now = opts.now ?? Date.now();
@@ -159,15 +159,23 @@ export function testCapacity(tests, queue = [], opts = {}) {
     // with it ("[KDE-PDP]"), or shares two or more words with a page it runs on or sends
     // traffic to ("Family Bundle Builder" and /pages/family-bundle-builder-gridwall).
     // 🧪 Test Targeting, when set, is the ticket's own word on where it runs: read first.
+    // Without it, a bracket tag in the name that the code table knows ("[TDK-PDP] ...") stands in.
+    const tags = [...String(q.name ?? "").matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]);
     const targeting = q.testTargeting ?? null;
+    const aim = targeting ?? (tags.some((x) => resolveCode(x, opts.codes)) ? tags.join(", ") : null);
+    // A code or path the table resolves is the answer; the name guesses below are only for
+    // tickets without one.
+    const pieces = aim ? aim.split(/[,;\]\[]+/).map((x) => x.trim()).filter(Boolean) : [];
+    const known = Boolean(aim) && (/\/(pages|products|collections)\//i.test(aim) || pieces.some((x) => resolveCode(x, opts.codes)));
     const hits = live.filter((t) => {
-      if (targeting && [...t.pages.map((x) => x.path), ...t.sends].some((path) => targetMatches(targeting, path))) return true;
+      const aimed = Boolean(aim) && ([...t.pages.map((x) => x.path), ...t.sends].some((path) => targetMatches(aim, path, opts.codes)) || (t.scope === "sitewide" && pieces.some((x) => resolveCode(x, opts.codes)?.layer === "sitewide")));
+      if (aimed || known) return aimed;
       if (paths.some((p) => [...t.pages, ...t.sends.map((x) => ({ path: x, match: "equals" }))].some((tp) => samePage({ path: p, match: "equals" }, tp)))) return true;
       if (bracketTokens(q.name).some((w) => t.words.has(w))) return true;
       return [...words].filter((w) => t.pageWords.has(w)).length >= 2;
     });
     const why = hits.map((t) => t.name);
-    return { id: q.id, name: q.name, url: q.url ?? null, where: q.where ?? null, targeting, mayOverlap: why, clear: !why.length && words.size > 0 };
+    return { id: q.id, name: q.name, url: q.url ?? null, where: q.where ?? null, targeting, aim, mayOverlap: why, clear: !why.length && words.size > 0 };
   });
 
   // The call.

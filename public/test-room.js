@@ -48,17 +48,65 @@ const FILLER = new Set(["the", "and", "of", "a", "to", "page", "pages", "test", 
 const words = (s) => String(s ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !FILLER.has(w));
 
 /**
- * Whether a ticket's 🧪 Test Targeting names this page (Alex, 2026-12-04: it indicates what
- * funnel a test should run on). A path in the text must match; otherwise every word of it,
- * shorthands spelled out ("TDK-BTS" → tdk, behind, science), must be in the path. "Home"
- * names the home page. Loose text ("Bundle Related Probably") matches nothing, and says so.
+ * The pages a code means, from the lookup table (config intelligems.pageCodes; Alex,
+ * 2026-12-04: "a lookup table of acronyms ... [TDK-PDP] ... which also can be used in the
+ * ClickUp field for targeting"). Reads Intelligems bracket tags and 🧪 Test Targeting alike:
+ *   a group           "HP", "Probiotic PDP", "/pages/sale"   → its pages
+ *   product-surface   "TDK-PDP", "KDE-BTS", "KCM-Sale"         → that product's page
+ *   several products  "KDE-TDK-PDP", "Broad-KDE-TDK-PDPs"      → each product's page
+ *   a product alone   "TDK"                                     → all its known pages
+ * A /pages/{code}-behind-the-science-lp in traffic counts as {code}-BTS without a listing.
+ * Returns { rules: [{ path, match }], layer } or null when the code means nothing known.
  */
-export function targetMatches(text, path) {
+export function resolveCode(text, codes, knownPaths = []) {
+  if (!codes || !String(text ?? "").trim()) return null;
+  const key = String(text).trim().toUpperCase().replace(/[\s_]+/g, "-").replace(/-+/g, "-").replace(/^BROAD-(?!PDP$)/, "");
+  const groups = codes.groups ?? {};
+  const g = groups[key] ?? groups[String(text).trim().toUpperCase().replace(/\s+/g, "-")];
+  if (g) return g.layer ? { rules: [], layer: g.layer } : { rules: g.pages ?? [], layer: null };
+  const parts = key.split("-").filter(Boolean);
+  const surfaces = codes.surfaces ?? {};
+  // The surface is the longest known suffix: "BTS-LP" before "LP".
+  let surface = null;
+  for (const n of [2, 1]) {
+    const tail = parts.slice(-n).join("-");
+    if (parts.length > n && surfaces[tail]) {
+      surface = surfaces[tail];
+      parts.splice(-n);
+      break;
+    }
+  }
+  if (!parts.length) return null;
+  const rules = [];
+  for (const code of parts) {
+    const product = codes.products?.[code];
+    const fromTraffic = (s) => (s === "bts" ? knownPaths.filter((p) => p === `/pages/${code.toLowerCase()}-behind-the-science-lp`) : []);
+    const paths = surface
+      ? [...(product?.[surface] ?? []), ...fromTraffic(surface)]
+      : [...Object.entries(product ?? {}).filter(([k]) => !k.startsWith("_")).flatMap(([, v]) => v), ...fromTraffic("bts")];
+    if (!paths.length) return null; // one unknown code makes the whole tag unknown, not half right
+    for (const path of new Set(paths)) rules.push({ path, match: "equals" });
+  }
+  return { rules, layer: null };
+}
+
+/**
+ * Whether a ticket's 🧪 Test Targeting names this page (Alex, 2026-12-04: it indicates what
+ * funnel a test should run on). A path in the text must match; then a code from the lookup
+ * table (TDK-PDP, KDE-BTS, HP); otherwise every word of it, shorthands spelled out
+ * ("TDK-BTS" → tdk, behind, science), must be in the path. Loose text ("Bundle Related
+ * Probably") matches nothing, and says so.
+ */
+export function targetMatches(text, path, codes = null, knownPaths = []) {
   const t = String(text ?? "").toLowerCase();
   const p = String(path ?? "").toLowerCase();
   if (!t.trim() || !p) return false;
   const paths = [...t.matchAll(/\/(?:pages|products|collections)\/[a-z0-9-]+/g)].map((m) => m[0]);
   if (paths.length) return paths.some((x) => p === x || p.startsWith(`${x}/`));
+  // Several codes in one field ("TDK-BTS, KDE-BTS" or "[TDK-BTS][KDE-BTS]"): any may match.
+  const pieces = String(text).split(/[,;\]\[]+|\s+and\s+|\s*\+\s*/i).map((x) => x.trim()).filter(Boolean);
+  const resolved = pieces.map((x) => resolveCode(x, codes, knownPaths));
+  if (codes && resolved.some(Boolean)) return resolved.some((r) => r && r.rules.some((rule) => onPage(rule, p)));
   const want = words(t).flatMap((w) => EXPAND[w] ?? [w]);
   if (!want.length) return false;
   if (p === "/") return want.every((w) => w === "home" || w === "homepage");
@@ -80,7 +128,8 @@ function onPage(rule, path) {
 /**
  * @param traffic  report.detail.shopify.pageTraffic: { days, rows: [{ type, path, sessions, checkouts }] }
  * @param tests    report.detail.intelligems.tests, each with experienceDiff.where (or null when not loaded)
- * @param opts     { gate: { minDaysRunning, minOrdersPerGroup }, maxDays, top, queue, minSessions }
+ * @param opts     { gate: { minDaysRunning, minOrdersPerGroup }, maxDays, top, queue, minSessions, codes }
+ *                 codes: the page-code lookup table, config intelligems.pageCodes
  *                 queue: launch-ready tickets [{ id, name, url, testTargeting }], placed on pages by targeting
  */
 export function testRoom(traffic, tests, opts = {}) {
@@ -91,6 +140,7 @@ export function testRoom(traffic, tests, opts = {}) {
   const rows = traffic?.rows ?? [];
   const testsLoaded = Array.isArray(tests);
   const queue = opts.queue ?? [];
+  const knownPaths = rows.map((r) => r.path);
   const live = (tests ?? []).map((t) => ({ name: t.name, url: t.consoleUrl ?? null, where: t.experienceDiff?.where ?? null }));
 
   const totalSessions = rows.reduce((n, r) => n + (r.sessions ?? 0), 0);
@@ -111,7 +161,7 @@ export function testRoom(traffic, tests, opts = {}) {
       // Utility pages and the like are never suggested, whatever their traffic.
       canCarry: type !== "other" && daysToGate != null && daysToGate <= maxDays,
       tests: on.map((t) => t.name),
-      queued: queue.filter((q) => targetMatches(q.testTargeting, r.path)).map((q) => ({ id: q.id, name: q.name, url: q.url ?? null })),
+      queued: queue.filter((q) => targetMatches(q.testTargeting, r.path, opts.codes, knownPaths)).map((q) => ({ id: q.id, name: q.name, url: q.url ?? null })),
     };
   });
 
@@ -189,7 +239,7 @@ export function testRoom(traffic, tests, opts = {}) {
     openCount: openPages.length,
     bigButThin: bigButThin.slice(0, opts.top ?? 25),
     // Launch-ready tickets whose targeting names no page in the traffic: to place by hand.
-    unplaced: queue.filter((q) => !pages.some((p) => targetMatches(q.testTargeting, p.path))).map((q) => ({ id: q.id, name: q.name, url: q.url ?? null, testTargeting: q.testTargeting ?? null })),
+    unplaced: queue.filter((q) => !pages.some((p) => targetMatches(q.testTargeting, p.path, opts.codes, knownPaths))).map((q) => ({ id: q.id, name: q.name, url: q.url ?? null, testTargeting: q.testTargeting ?? null })),
     verdict,
   };
 }

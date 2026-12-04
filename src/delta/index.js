@@ -581,7 +581,7 @@ export function computeFlags({ snapshots, baselines, config, settings = null, st
         : { available: false, reason: "the ClickUp pull did not run" },
       // The open backlog, for planning under each rock on the Rocks view.
       // The Live tests page's settings: the readiness gate and config intelligems.testCapacity.
-      testCapacitySettings: { gate: config.intelligems?.readinessGate ?? null, ...(config.intelligems?.testCapacity ?? {}) },
+      testCapacitySettings: { gate: config.intelligems?.readinessGate ?? null, ...(config.intelligems?.testCapacity ?? {}), pageCodes: config.intelligems?.pageCodes ?? null },
       // The Landing pages tab's settings (config clickup.landingPages).
       landingPagesSettings: config.clickup?.landingPages ?? null,
       // The clean-up's targets (config clickup.backlogCleanup), for the Backlog view.

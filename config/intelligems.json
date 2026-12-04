@@ -279,5 +279,184 @@
       "Test is Launch Ready"
     ],
     "_comment": "Live tests page (Alex, 2026-12-03: 'what tests are live at a glance across what pages ... should we be launching another test or is our testing capacity maxed out'). Capacity is pages: one test per page; one site-wide and one checkout test at a time. maxDays is the longest a test should run before it is called; a test that will not pass the readiness gate by then is flagged slow, and one past the gate with no clear result by then is called flat. 28 is a starting default, not Alex's number yet. The launch queue is ClickUp tickets whose Ready to Start is one of launchReadyLabels."
+  },
+  "pageCodes": {
+    "_comment": "Codes the team writes in Intelligems test names ([TDK-PDP], [KDE-BTS]) and in ClickUp's 🧪 Test Targeting, and the pages each means (Alex, 2026-12-04). A code is PRODUCT-SURFACE: the product code picks the product, the surface picks its page. Mappings are only what past tests targeted or the page slug states, read 2026-12-04 from all 169 Intelligems experiences; add a code here when a new one is used. Landing pages named /pages/{code}-behind-the-science-lp are also found from traffic without being listed.",
+    "products": {
+      "KDE": {
+        "pdp": [
+          "/products/kids-enrichment-vitamin"
+        ],
+        "bts": [
+          "/pages/kde-behind-the-science-lp"
+        ],
+        "_evidence": "[KDE-PDP] Packs Upsell Test targeted /products/kids-enrichment-vitamin; 14 [KDE-BTS] tests targeted /pages/kde-behind-the-science-lp"
+      },
+      "TDK": {
+        "pdp": [
+          "/products/teens-kickstart-vitamin"
+        ],
+        "bts": [
+          "/pages/tdk-behind-the-science-lp"
+        ],
+        "_evidence": "Alex, 2026-12-04: TDK-PDP is /products/teens-kickstart-vitamin; [Broad-KDE-TDK-PDP] targeted kids-enrichment and teens-kickstart; 16 [TDK-BTS] tests targeted /pages/tdk-behind-the-science-lp"
+      },
+      "KCM": {
+        "pdp": [
+          "/products/kids-calming-magnesium"
+        ],
+        "sale": [
+          "/pages/kcm-sale-producthero-lp"
+        ],
+        "_evidence": "[KCM-PDP] Price per Gummy targeted /products/kids-calming-magnesium; [KCM-Sale] Hero Copy targeted /pages/kcm-sale-producthero-lp"
+      },
+      "TRMV": {
+        "bts": [
+          "/pages/trmv-behind-the-science-lp"
+        ],
+        "_evidence": "[TRMV-BTS] A/A targeted /pages/trmv-behind-the-science-lp. Its product page is not yet known: add pdp when a test names it."
+      }
+    },
+    "surfaces": {
+      "PDP": "pdp",
+      "PDPS": "pdp",
+      "BTS": "bts",
+      "BTS-LP": "bts",
+      "LP": "bts",
+      "SALE": "sale"
+    },
+    "groups": {
+      "HP": {
+        "pages": [
+          {
+            "path": "/",
+            "match": "equals"
+          }
+        ],
+        "_evidence": "[HP] tests targeted /"
+      },
+      "HOMEPAGE": {
+        "pages": [
+          {
+            "path": "/",
+            "match": "equals"
+          }
+        ],
+        "_evidence": "[Homepage] tests targeted /"
+      },
+      "TEENS-PDP": {
+        "pages": [
+          {
+            "path": "/products/teens-kickstart-vitamin",
+            "match": "equals"
+          }
+        ],
+        "_evidence": "[Teens PDP] tests targeted /products/teens-kickstart-vitamin"
+      },
+      "TEENS-MULTI-PDP": {
+        "pages": [
+          {
+            "path": "/products/teens-kickstart-vitamin",
+            "match": "equals"
+          }
+        ],
+        "_evidence": "[Teens Multi PDP] targeted /products/teens-kickstart-vitamin"
+      },
+      "PROBIOTIC-PDP": {
+        "pages": [
+          {
+            "path": "/products/teens-gut-sustainer",
+            "match": "equals"
+          },
+          {
+            "path": "/products/kids-belly-biotic",
+            "match": "equals"
+          },
+          {
+            "path": "/products/toddlers-3-in-1-probiotic",
+            "match": "equals"
+          },
+          {
+            "path": "/products/womens-good-gut",
+            "match": "equals"
+          },
+          {
+            "path": "/products/mens-gut-guardian",
+            "match": "equals"
+          }
+        ],
+        "_evidence": "[Probiotic PDP] Benefits + offer on hero image"
+      },
+      "K/T/T-MULTI": {
+        "pages": [
+          {
+            "path": "/products/kids-enrichment-vitamin",
+            "match": "equals"
+          },
+          {
+            "path": "/products/teens-kickstart-vitamin",
+            "match": "equals"
+          },
+          {
+            "path": "/products/the-no-junk-toddlers-multivitamin",
+            "match": "equals"
+          }
+        ],
+        "_evidence": "[Broad K/T/T Multi] tests"
+      },
+      "BROAD-PDP": {
+        "pages": [
+          {
+            "path": "/products/",
+            "match": "startsWith"
+          }
+        ],
+        "_evidence": "[Broad-PDP] tests targeted every product page"
+      },
+      "ALL-PDPS": {
+        "pages": [
+          {
+            "path": "/products/",
+            "match": "startsWith"
+          }
+        ],
+        "_evidence": "[ALL PDPs] Demo Switcher targeted /products"
+      },
+      "/PAGES/SALE": {
+        "pages": [
+          {
+            "path": "/pages/sale",
+            "match": "equals"
+          }
+        ],
+        "_evidence": "[/pages/sale] tests"
+      },
+      "FBB": {
+        "pages": [
+          {
+            "path": "/pages/family-bundle-builder",
+            "match": "startsWith"
+          }
+        ],
+        "_evidence": "KDE-BTS bundle-builder tests sent traffic to /pages/family-bundle-builder and /pages/family-bundle-builder-gridwall-builder"
+      },
+      "FBB-BLACK-FRIDAY": {
+        "pages": [
+          {
+            "path": "/pages/black-friday-family-bundle",
+            "match": "equals"
+          }
+        ],
+        "_evidence": "[FBB-Black-Friday] Builder vs Builder V4"
+      },
+      "CART": {
+        "layer": "sitewide",
+        "_evidence": "[CART] tests had no page rule: every page"
+      },
+      "ALL-PAGES": {
+        "layer": "sitewide",
+        "_evidence": "[ALL PAGES] Multi Tier Progress Bar"
+      }
+    }
   }
 }
