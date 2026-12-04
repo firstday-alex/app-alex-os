@@ -64,6 +64,11 @@
       "id": "b22985b3-b6d0-4b6b-ba42-78b58e062936",
       "type": "users",
       "_comment": "Who asked for the ticket (single user). Read for the Landing pages tab. Id read live 2026-12-03."
+    },
+    "ecomBeginDate": {
+      "id": "505e3b6c-7e30-4c43-af99-a80def3242fe",
+      "type": "date",
+      "_comment": "📅 Ecom Begin Date. Alex, 2026-12-03: an Urgent ticket needs at least this, not a due date. Id read live 2026-12-03."
     }
   },
   "statusMap": {

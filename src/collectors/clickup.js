@@ -316,6 +316,14 @@ export function dropdownOn(task, fieldId) {
   return hit ? { optionId: String(hit.id), label: hit.name ?? null } : { optionId: String(field.value), label: null, unresolved: true };
 }
 
+/** A date field on a raw task as epoch ms, or null when unset. */
+export function dateOn(task, fieldId) {
+  if (!fieldId) return null;
+  const value = (task.custom_fields ?? []).find((f) => f.id === fieldId)?.value;
+  const ms = value == null || value === "" ? NaN : Number(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
 /** A people field on a raw task: [{ id, username }], empty when unset. */
 export function usersOn(task, fieldId) {
   if (!fieldId) return [];
@@ -535,6 +543,7 @@ export async function collectClickUp({ config, token, store, logger, fetchImpl, 
     // Task Category and Requestor, for the Landing pages tab (Alex, 2026-12-03).
     taskCategory: dropdownOn(task, categoryFieldId),
     requestor: usersOn(task, requestorFieldId),
+    ecomBeginDate: dateOn(task, config.clickup.customFields?.ecomBeginDate?.id),
   }));
 
   const { comments, fetched } = await fetchCommentsForChanged({
@@ -582,6 +591,7 @@ export async function collectClickUp({ config, token, store, logger, fetchImpl, 
             readyToStart: dropdownOn(task, ready?.id),
             taskCategory: dropdownOn(task, categoryId),
             requestor: usersOn(task, config.clickup.customFields?.requestor?.id),
+            ecomBeginDate: dateOn(task, config.clickup.customFields?.ecomBeginDate?.id),
           }))
         : null;
       backlogOptions = pulled

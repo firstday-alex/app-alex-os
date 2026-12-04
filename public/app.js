@@ -2793,14 +2793,14 @@ function cleanupHtml(info) {
   const pct = Math.round((c.complete / c.total) * 100);
   const missingNames = Object.fromEntries(BACKLOG_REQUIRED);
 
-  const due = (t) => `<span class="bf-due"><input type="date" class="sm" data-bf-date="${esc(t.id)}" value="${esc(nextFriday())}"><button type="button" class="sm" data-bf-set="due" data-id="${esc(t.id)}">Set date</button></span>`;
+  const begin = (t) => `<span class="bf-due"><label class="meta">Ecom Begin <input type="date" class="sm" data-bf-date="${esc(t.id)}" value="${esc(todayKey())}"></label><button type="button" class="sm" data-bf-set="begin" data-id="${esc(t.id)}">Set</button></span>`;
   const btn = (t, field, value, label) => `<button type="button" class="ghost sm" data-bf-set="${esc(field)}" data-value="${esc(value)}" data-id="${esc(t.id)}">${esc(label)}</button>`;
 
   const blocks = [
     bfBlock("requests", "sev-p1", `${esc(plural(c.requests.length, "request", "requests"))} to triage.`, "Marked New Request or tagged outside-request, with no priority or no owner yet. Give each both; then it is triaged.",
       c.requests.map((t) => bfRow(t, bfControls(t, ["priority", "assignee", "ready"])))),
-    bfBlock("urgent", "sev-p1", `${esc(plural(c.urgentNoDate.length, "Urgent ticket has", "Urgent tickets have"))} no due date.`, "Urgent is for work with a date. Set the date, or move it to High.",
-      c.urgentNoDate.map((t) => bfRow(t, `${due(t)}${btn(t, "priority", "high", "Move to High")}`))),
+    bfBlock("urgent", "sev-p1", `${esc(plural(c.urgentNoDate.length, "Urgent ticket has", "Urgent tickets have"))} no Ecom Begin Date.`, "Urgent needs at least an Ecom Begin Date. Set it, or move the ticket to High.",
+      c.urgentNoDate.map((t) => bfRow(t, `${begin(t)}${btn(t, "priority", "high", "Move to High")}`))),
     ...c.overCap.map((g) =>
       bfBlock(`cap-${g.person.id}-${g.level}`, "sev-attention", `${esc(g.person.name)} has ${esc(g.count)} ${esc(PRIO_LABEL[g.level])}, target ${esc(g.cap)}.`,
         `Move ${g.over} to ${PRIO_LABEL[g.moveTo]}. Suggested: the ones least ready to start (marked); keep whichever matter most.`,
@@ -2884,6 +2884,7 @@ async function bfSave(id, field, value, el) {
     if (t) {
       if (field === "priority") t.priority = body.value;
       if (field === "due") t.dueDate = body.value;
+      if (field === "begin") t.ecomBeginDate = body.value;
       if (field === "close") t.bucket = "done";
       if (field === "assignee") t.assignees = [...(t.assignees ?? []), { id: String(value), username: body.value }];
       const pick = (list) => (list ?? []).find((o) => String(o.id) === String(value));
@@ -2893,7 +2894,7 @@ async function bfSave(id, field, value, el) {
       if (field === "category") t.taskCategory = { optionId: String(value), label: pick(opts.taskCategory)?.label ?? body.value };
       if (field === "ready") t.ready = String(t.readyToStart.label ?? "").toLowerCase() === "ready";
     }
-    const what = field === "close" ? "closed" : field === "due" ? `due ${new Date(body.value).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}` : `${field === "rock" ? "ECOM ROCK" : field === "tactic" ? "ECOM TACTIC" : field === "ready" ? "Ready to Start" : field === "category" ? "Task Category" : field} → ${PRIO_LABEL[body.value] ?? body.value}`;
+    const what = field === "close" ? "closed" : field === "begin" ? `Ecom Begin Date ${new Date(body.value).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}` : field === "due" ? `due ${new Date(body.value).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}` : `${field === "rock" ? "ECOM ROCK" : field === "tactic" ? "ECOM TACTIC" : field === "ready" ? "Ready to Start" : field === "category" ? "Task Category" : field} → ${PRIO_LABEL[body.value] ?? body.value}`;
     bfNote.text = `Saved in ClickUp: "${t?.name ?? id}" ${what}.`;
   } catch (err) {
     bfNote.text = `Not saved: ${err.message}`;
@@ -2920,14 +2921,14 @@ document.addEventListener("click", (event) => {
   if (!btn) return;
   const field = btn.dataset.bfSet;
   const id = btn.dataset.id;
-  if (field === "due") {
+  if (field === "due" || field === "begin") {
     const date = document.querySelector(`[data-bf-date="${CSS.escape(id)}"]`)?.value;
     if (!date) {
       bfNote.text = "Pick a date first.";
       bfNote.error = true;
       return renderBacklog();
     }
-    return bfSave(id, "due", date, btn);
+    return bfSave(id, field, date, btn);
   }
   bfSave(id, field, btn.dataset.value, btn);
 });

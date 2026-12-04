@@ -16,9 +16,22 @@ const bt = { id: "2", username: "Blake" };
 const full = { bigSwing: { optionId: "r1", label: "Upsells" }, readyToStart: { optionId: "rd", label: "Ready" }, taskCategory: { optionId: "c1", label: "Design" } };
 const t = (id, priority, extra = {}) => ({ id, name: `T${id}`, bucket: "notStarted", priority, assignees: [ak], dateUpdated: now - DAY, ...full, ...extra });
 
-test("Urgent with no due date is listed; Urgent with a date is not", () => {
-  const c = backlogCleanup([t("a", "urgent"), t("b", "urgent", { dueDate: now + DAY })], { now });
-  assert.deepEqual(c.urgentNoDate.map((x) => x.id), ["a"]);
+test("Urgent needs an Ecom Begin Date; a due date alone does not count", () => {
+  const c = backlogCleanup([t("a", "urgent"), t("b", "urgent", { ecomBeginDate: now }), t("c", "urgent", { dueDate: now + DAY })], { now });
+  assert.deepEqual(c.urgentNoDate.map((x) => x.id), ["a", "c"]);
+});
+
+test("Ecom Begin Date is written to its date field", async () => {
+  const cfg = { ...config, clickup: { ...config.clickup, customFields: { ...config.clickup.customFields, ecomBeginDate: { id: "F_BEGIN" } } } };
+  const calls = [];
+  const store = { getLatestReport: async () => report, backend: { set: async () => {} } };
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) });
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  };
+  await setBacklogField({ config: cfg, store, token: "pk", taskId: "b1", field: "begin", value: "2026-12-03", fetchImpl, now: new Date(now) });
+  assert.equal(calls[0].url, "https://api.clickup.com/api/v2/task/b1/field/F_BEGIN");
+  assert.equal(new Date(calls[0].body.value).toISOString().slice(0, 10), "2026-12-03");
 });
 
 test("over the per-person target, the least ready are suggested to move down a level", () => {

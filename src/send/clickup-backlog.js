@@ -5,6 +5,7 @@
 //
 //   priority   PUT /task/{id}  { priority: 1..4 }             urgent, high, normal, low
 //   due        PUT /task/{id}  { due_date, due_date_time }    a date, today to a year out
+//   begin      POST /task/{id}/field/{Ecom Begin Date} { value: ms }   within a year either way
 //   assignee   PUT /task/{id}  { assignees: { add: [id] } }   a roster person; only adds
 //   close      PUT /task/{id}  { status: <closeStatus> }      the backlog's closed status
 //   rock | tactic | ready | category   POST /task/{id}/field/{fieldId} { value: optionId }
@@ -24,7 +25,7 @@ export class BacklogWriteError extends Error {
 
 const PRIORITY = { urgent: 1, high: 2, normal: 3, low: 4 };
 const DROPDOWN = { rock: "rock", tactic: "tactic", ready: "readyToStart", category: "taskCategory" };
-export const BACKLOG_FIELDS = ["priority", "due", "assignee", "close", ...Object.keys(DROPDOWN)];
+export const BACKLOG_FIELDS = ["priority", "due", "begin", "assignee", "close", ...Object.keys(DROPDOWN)];
 
 function dropdownFieldId(config, report, field) {
   if (field === "rock") return config.clickup.customFields?.bigSwing?.id ?? null;
@@ -71,6 +72,23 @@ export async function setBacklogField({ config, store, logger, token, taskId, fi
     if (ms > now.getTime() + 366 * 86_400_000) throw new BacklogWriteError("Pick a date within the next year.");
     body = { due_date: ms, due_date_time: false };
     from = task.dueDate ?? null;
+    to = ms;
+  } else if (field === "begin") {
+    // 📅 Ecom Begin Date, a date custom field: POST /task/{id}/field/{fieldId} { value: ms }.
+    const fieldId = cu.customFields?.ecomBeginDate?.id;
+    if (!fieldId) throw new BacklogWriteError("The Ecom Begin Date field is not configured.", 500);
+    let ms;
+    try {
+      ms = dueMs(value);
+    } catch (err) {
+      if (err instanceof DueWriteError) throw new BacklogWriteError(err.message);
+      throw err;
+    }
+    if (ms < now.getTime() - 366 * 86_400_000 || ms > now.getTime() + 366 * 86_400_000) throw new BacklogWriteError("Pick a date within a year of today.");
+    url = `${cu.apiBase}/task/${id}/field/${fieldId}`;
+    method = "POST";
+    body = { value: ms, value_options: { time: false } };
+    from = task.ecomBeginDate ?? null;
     to = ms;
   } else if (field === "assignee") {
     const roster = [...(config.people?.team ?? []), ...(config.people?.alex ? [config.people.alex] : [])];

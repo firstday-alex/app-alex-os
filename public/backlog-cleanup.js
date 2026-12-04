@@ -1,7 +1,8 @@
 // Backlog clean-up: what to fix on the open backlog, each item a thing to do.
 //
 // Alex, 2026-12-03:
-//   - Urgent is for work with a date. Urgent and no due date: set one, or it is High.
+//   - Urgent is for work with a date: at least an Ecom Begin Date (Alex, 2026-12-03: "they
+//     don't need a due date in urgent, they just need at least ecom start date").
 //   - Per person, about 3 High and 3 Normal on the backlog; the rest Low.
 //   - Every ticket should carry ECOM ROCK, an assignee, Ready to Start and Task Category.
 //   - Requests (Ready to Start = New Request, or tagged outside-request) are triaged first.
@@ -95,7 +96,7 @@ export function backlogCleanup(items, opts = {}) {
   const open = (items ?? []).filter((t) => t.bucket !== "done" && !t.archived && !t.closed);
 
   const requests = open.filter((t) => needsTriage(t, opts));
-  const urgentNoDate = open.filter((t) => prio(t) === "urgent" && !t.dueDate);
+  const urgentNoDate = open.filter((t) => prio(t) === "urgent" && !t.ecomBeginDate);
   const noPriority = open.filter((t) => !prio(t));
 
   // Per person, per level. Nobody assigned is not a person to cap; it shows under missing.
