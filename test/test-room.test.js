@@ -174,3 +174,9 @@ test("launch queue: [Checkout] and [*] tickets land on the live test of that lay
   assert.deepEqual(by.b, ["Cart 90 Day Upgrade"]);
   assert.deepEqual(by.c, ["Cart 90 Day Upgrade"]);
 });
+
+test("codes ignore capitalization: [Cart], [CART], [cart], Tdk-Pdp", () => {
+  for (const tag of ["Cart", "CART", "cart", "cArT"]) assert.equal(resolveCode(tag, codes)?.layer, "sitewide", tag);
+  assert.deepEqual(resolveCode("Tdk-Pdp", codes).rules, resolveCode("TDK-PDP", codes).rules);
+  assert.equal(targetMatches("[tdk-pdp]", "/products/teens-kickstart-vitamin", codes), true);
+});
