@@ -17,8 +17,8 @@ const full = { bigSwing: { optionId: "r1", label: "Upsells" }, readyToStart: { o
 const t = (id, priority, extra = {}) => ({ id, name: `T${id}`, bucket: "notStarted", priority, assignees: [ak], dateUpdated: now - DAY, ...full, ...extra });
 
 test("Urgent needs an Ecom Begin Date; a due date alone does not count", () => {
-  const c = backlogCleanup([t("a", "urgent"), t("b", "urgent", { ecomBeginDate: now }), t("c", "urgent", { dueDate: now + DAY })], { now });
-  assert.deepEqual(c.urgentNoDate.map((x) => x.id), ["a", "c"]);
+  const c = backlogCleanup([t("a", "urgent", { ecomBeginDate: null }), t("b", "urgent", { ecomBeginDate: now }), t("c", "urgent", { ecomBeginDate: null, dueDate: now + DAY }), t("d", "urgent")], { now });
+  assert.deepEqual(c.urgentNoDate.map((x) => x.id), ["a", "c"], "d comes from a readout that never read the field, so it is not judged");
 });
 
 test("Ecom Begin Date is written to its date field", async () => {

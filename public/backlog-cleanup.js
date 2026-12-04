@@ -96,7 +96,9 @@ export function backlogCleanup(items, opts = {}) {
   const open = (items ?? []).filter((t) => t.bucket !== "done" && !t.archived && !t.closed);
 
   const requests = open.filter((t) => needsTriage(t, opts));
-  const urgentNoDate = open.filter((t) => prio(t) === "urgent" && !t.ecomBeginDate);
+  // Only once the field has been read: a readout from before it was collected carries no
+  // ecomBeginDate key at all, and would otherwise flag every Urgent ticket.
+  const urgentNoDate = open.filter((t) => prio(t) === "urgent" && "ecomBeginDate" in t && !t.ecomBeginDate);
   const noPriority = open.filter((t) => !prio(t));
 
   // Per person, per level. Nobody assigned is not a person to cap; it shows under missing.
