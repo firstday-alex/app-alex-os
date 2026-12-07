@@ -1964,3 +1964,9 @@ main { padding-bottom: 88px; }
 .pc-table td { vertical-align: top; }
 .pc-table input[data-pc-field="code"] { font-weight: 600; text-transform: uppercase; }
 .pc-table ::placeholder { color: var(--muted, #8a9490); font-style: italic; opacity: 0.8; }
+
+/* Activity by person */
+.act-person { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.act-person > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.act-list { margin: 8px 0 0; padding-left: 18px; }
+.act-list ul { margin: 2px 0 6px; padding-left: 16px; }

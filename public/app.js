@@ -6498,6 +6498,122 @@ $("import-preview").addEventListener("click", previewImport);
    The team's stand-ups from Slack, read live by /standup. One day at a time, blockers
    first, then who has not posted. */
 
+/* -------------------------------- activity --------------------------------
+   Activity by person over today, yesterday or the week to date (netlify/functions/activity.mjs).
+   Each window is fetched once and kept; Reload fetches the open one again. */
+
+const ACTIVITY_WINDOWS = [["today", "Today"], ["yesterday", "Yesterday"], ["wtd", "Week to date"]];
+const activity = { window: "today", data: {}, error: null, loading: false };
+
+async function loadActivity() {
+  const window = activity.window;
+  activity.loading = true;
+  activity.error = null;
+  renderActivity();
+  const res = await fetch(`${FN}/activity?window=${encodeURIComponent(window)}`).catch(() => null);
+  const body = res ? await res.json().catch(() => null) : null;
+  activity.loading = false;
+  if (res?.ok && body) activity.data[window] = body;
+  else activity.error = body?.error ?? "Could not load activity.";
+  renderActivity();
+}
+
+const ACTIVITY_COUNTS = [
+  ["finished", "finished"],
+  ["moved", "moved"],
+  ["added", "added"],
+  ["pickedUp", "picked up"],
+  ["commented", "comments"],
+];
+
+/** "Mon" for a YYYY-MM-DD key, without a timezone shift. */
+const weekdayOf = (key) => {
+  const [y, m, d] = String(key).split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short" });
+};
+
+function activityEventText(e, showDay) {
+  const day = showDay && e.dayKey ? `<span class="meta">${esc(weekdayOf(e.dayKey))}</span> ` : "";
+  if (e.kind === "finished") return `${day}✅ finished (${esc(e.from ?? "?")} → ${esc(e.to ?? "?")})`;
+  if (e.kind === "moved") return `${day}${esc(e.from ?? "?")} → ${esc(e.to ?? "?")}`;
+  if (e.kind === "added") return `${day}added to the sprint${e.to ? ` as ${esc(e.to)}` : ""}`;
+  if (e.kind === "pickedUp") return `${day}picked up`;
+  if (e.kind === "commented") {
+    const n = e.count ?? 1;
+    const what = e.byAuthor ? `commented${n > 1 ? ` (${n} new on the ticket)` : ""}` : `${plural(n, "new comment", "new comments")} on the ticket`;
+    return `${day}💬 ${what}${e.text ? `: <span class="meta">“${esc(e.text)}”</span>` : ""}`;
+  }
+  return `${day}${esc(e.kind)}`;
+}
+
+function renderActivity() {
+  const root = $("activity");
+  if (!root) return;
+  const data = activity.data[activity.window];
+  const tabs = ACTIVITY_WINDOWS.map(
+    ([id, label]) => `<button type="button" class="ghost dod-window${id === activity.window ? " on" : ""}" data-activity-window="${id}" aria-pressed="${id === activity.window}">${esc(label)}</button>`,
+  ).join("");
+  const bar = `<div class="bar up-bar"><div class="dod-windows" role="group" aria-label="Window">${tabs}</div><button type="button" class="ghost" id="activity-reload">${activity.loading ? "Reading…" : "Reload"}</button></div>`;
+
+  if (activity.error) {
+    root.innerHTML = `${bar}<div class="missing">${esc(activity.error)}</div>`;
+    return;
+  }
+  if (!data) {
+    root.innerHTML = `${bar}<p class="sub">${activity.loading ? "Reading the snapshots…" : ""}</p>`;
+    return;
+  }
+
+  const showDay = data.window === "wtd";
+  const time = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }) : "?");
+  const firstDay = data.days?.[0];
+  const lastDay = data.days?.[data.days.length - 1];
+  const source = firstDay
+    ? `Compared ${esc(time(firstDay.from))} to ${esc(time(lastDay?.to))}${data.days.length > 1 ? `, day by day (${data.days.length} days)` : ""}.`
+    : "";
+  const short = data.coversWindow
+    ? ""
+    : `<div class="missing">No snapshot is old enough to reach the start of this window, so this starts at the oldest one kept (${esc(time(firstDay?.from))}) and covers less than the window.</div>`;
+  const gaps = (data.days ?? []).filter((d) => d.coversDay && (d.gapMinutes ?? 0) > 120);
+  const gapNote = gaps.length
+    ? ` The snapshot standing in for ${gaps.map((d) => `${esc(weekdayOf(d.dayKey))} midnight was ${esc(plural(Math.round(d.gapMinutes / 60), "hour", "hours"))} earlier`).join("; ")}, so a little of the day before may show.`
+    : "";
+
+  const active = data.people.filter((p) => p.tickets > 0);
+  const quiet = data.people.filter((p) => p.tickets === 0);
+
+  const row = (p) => {
+    const counts = ACTIVITY_COUNTS.filter(([k]) => p.counts[k]).map(([k, label]) => `<span class="chip">${esc(p.counts[k])} ${esc(label)}</span>`).join(" ");
+    const items = p.items
+      .map(
+        (t) =>
+          `<li>${t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.name)}</a>` : esc(t.name)} <span class="meta">· now ${esc(t.status ?? "?")}</span><ul>${t.events
+            .map((e) => `<li>${activityEventText(e, showDay)}</li>`)
+            .join("")}</ul></li>`,
+      )
+      .join("");
+    return `<details class="act-person"><summary><strong>${esc(p.name)}</strong> <span class="meta">${esc(plural(p.tickets, "ticket", "tickets"))}</span> ${counts}</summary><ul class="act-list">${items}</ul></details>`;
+  };
+
+  root.innerHTML = `${bar}
+    <p class="meta">${source}${gapNote}</p>
+    ${short}
+    ${active.length ? active.map(row).join("") : `<p class="sub">Nothing moved on the sprint's tickets in this window.</p>`}
+    ${quiet.length ? `<p class="meta">Nothing on their sprint tickets: ${esc(quiet.map((p) => p.name).join(", "))}.</p>` : ""}`;
+}
+
+document.addEventListener("click", (event) => {
+  const w = event.target.closest("[data-activity-window]")?.dataset.activityWindow;
+  if (w) {
+    activity.window = w;
+    activity.error = null;
+    if (activity.data[w]) renderActivity();
+    else loadActivity();
+    return;
+  }
+  if (event.target.closest("#activity-reload") && !activity.loading) loadActivity();
+});
+
 const standup = { data: null, error: null, loading: false, day: null };
 
 async function loadStandup() {
@@ -7638,7 +7754,7 @@ $("import-modal").addEventListener("click", (e) => { if (e.target.id === "import
 //                                                   daily wins, in progress and XF asks as talking points)
 // Setup is only in the menu, and names itself in the top bar when open.
 const NAV_GROUPS = [
-  { id: "team", pages: [["start", "Start here"], ["readout", "What needs you"], ["sprint", "Sprint Management"], ["donehygiene", "Ticket Hygiene"], ["standup", "Team stand-ups"], ["people", "1:1"]] },
+  { id: "team", pages: [["start", "Start here"], ["readout", "What needs you"], ["sprint", "Sprint Management"], ["donehygiene", "Ticket Hygiene"], ["standup", "Team stand-ups"], ["activity", "Activity"], ["people", "1:1"]] },
   { id: "kudos", pages: [["thisweek", "This week's wins"], ["lastweek", "Last week's wins"], ["kudospages", "Kudos pages"], ["starred", "Starred wins"], ["impact", "Overall impact"]] },
   { id: "cleaning", pages: [["cleaning", "Tidy-ups"]] },
   { id: "planning", pages: [["backlog", "Backlog"], ["landingpages", "Landing pages"], ["workshop", "Workshop"], ["rocks", "Rocks"], ["ecomrocks", "Rock map"], ["plan", "Quarter"], ["ideation", "Ideation"]] },
@@ -9256,6 +9372,7 @@ function showView(name) {
   if (name === "kudospages" || ((name === "thisweek" || name === "lastweek") && !kudosRepo.versions)) loadKudosRepo();
   if (name === "mystandup" && !mine.loaded) loadMine();
   if (name === "standup" && !standup.data && !standup.loading) loadStandup();
+  if (name === "activity" && !activity.data[activity.window] && !activity.loading) loadActivity();
   if (name === "upsu") {
     if (!standup.data && !standup.loading) loadStandup();
     else renderUpsu();

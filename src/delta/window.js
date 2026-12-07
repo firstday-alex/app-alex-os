@@ -73,3 +73,40 @@ export function rockChangesSince(auditEntries, start) {
     .filter((e) => new Date(e.at).getTime() > startMs)
     .sort((a, b) => new Date(b.at) - new Date(a.at));
 }
+
+/* ------------------------------ activity windows ------------------------------
+   The Activity page asks a different question from the day over day: what happened, by
+   day, inside a window that can end before now. Today runs from local midnight to now;
+   yesterday from yesterday's midnight to today's; week to date from Monday's midnight to
+   now. Each window is cut at every local midnight inside it, so a ticket that moved on
+   Monday and again on Wednesday shows both moves, each on its day. */
+
+export const ACTIVITY_WINDOWS = ["today", "yesterday", "wtd"];
+
+/** Local midnight of the day after the one `dayStart` begins. Safe across DST: a day is 23 to 25 hours. */
+export function nextLocalMidnight(dayStart, timeZone) {
+  return startOfLocalDay(new Date(dayStart.getTime() + 36 * 3600 * 1000), timeZone);
+}
+
+/** Local midnight on the Monday of this week (today, on a Monday). */
+export function startOfLocalWeek(now, timeZone) {
+  let d = startOfLocalDay(now, timeZone);
+  for (let i = 0; i < 7 && zonedParts(d, timeZone).weekday !== 1; i++) d = startOfLocalDay(new Date(d.getTime() - 1), timeZone);
+  return d;
+}
+
+/** `{ start, end }` for an activity window. `end` is null when the window runs to now. */
+export function activityWindow(name, now, timeZone) {
+  const today = startOfLocalDay(now, timeZone);
+  if (name === "today") return { start: today, end: null };
+  if (name === "yesterday") return { start: startOfLocalDay(new Date(today.getTime() - 1), timeZone), end: today };
+  if (name === "wtd") return { start: startOfLocalWeek(now, timeZone), end: null };
+  throw new Error(`window must be one of ${ACTIVITY_WINDOWS.join(", ")}`);
+}
+
+/** Every local midnight from `start` (included) up to `end` (excluded). */
+export function dayStarts(start, end, timeZone) {
+  const out = [];
+  for (let d = start; d < end && out.length < 8; d = nextLocalMidnight(d, timeZone)) out.push(d);
+  return out;
+}
