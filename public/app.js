@@ -6518,10 +6518,12 @@ async function loadActivity() {
   renderActivity();
 }
 
+const ACTIVITY_LEVEL = { red: "Look first", orange: "Check in", green: "On track" };
+const shortDay = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+
 const ACTIVITY_COUNTS = [
   ["finished", "finished"],
   ["moved", "moved"],
-  ["added", "added"],
   ["pickedUp", "picked up"],
   ["commented", "comments"],
 ];
@@ -6536,7 +6538,6 @@ function activityEventText(e, showDay) {
   const day = showDay && e.dayKey ? `<span class="meta">${esc(weekdayOf(e.dayKey))}</span> ` : "";
   if (e.kind === "finished") return `${day}✅ finished (${esc(e.from ?? "?")} → ${esc(e.to ?? "?")})`;
   if (e.kind === "moved") return `${day}${esc(e.from ?? "?")} → ${esc(e.to ?? "?")}`;
-  if (e.kind === "added") return `${day}added to the sprint${e.to ? ` as ${esc(e.to)}` : ""}`;
   if (e.kind === "pickedUp") return `${day}picked up`;
   if (e.kind === "commented") {
     const n = e.count ?? 1;
@@ -6579,8 +6580,10 @@ function renderActivity() {
     ? ` The snapshot standing in for ${gaps.map((d) => `${esc(weekdayOf(d.dayKey))} midnight was ${esc(plural(Math.round(d.gapMinutes / 60), "hour", "hours"))} earlier`).join("; ")}, so a little of the day before may show.`
     : "";
 
-  const active = data.people.filter((p) => p.tickets > 0);
-  const quiet = data.people.filter((p) => p.tickets === 0);
+  // Rated people, most concerning first (the server sorts), then anyone else with activity:
+  // you, people outside the team who commented, and tickets nobody is assigned to.
+  const shown = data.people.filter((p) => p.rating || p.tickets > 0);
+  const tally = ["red", "orange", "green"].map((l) => [l, shown.filter((p) => p.rating?.level === l).length]).filter(([, n]) => n);
 
   const row = (p) => {
     const counts = ACTIVITY_COUNTS.filter(([k]) => p.counts[k]).map(([k, label]) => `<span class="chip">${esc(p.counts[k])} ${esc(label)}</span>`).join(" ");
@@ -6592,14 +6595,22 @@ function renderActivity() {
             .join("")}</ul></li>`,
       )
       .join("");
-    return `<details class="act-person"><summary><strong>${esc(p.name)}</strong> <span class="meta">${esc(plural(p.tickets, "ticket", "tickets"))}</span> ${counts}</summary><ul class="act-list">${items}</ul></details>`;
+    const r = p.rating;
+    const dot = r ? `<span class="act-dot act-${esc(r.level)}" title="${esc(ACTIVITY_LEVEL[r.level])}" aria-label="${esc(ACTIVITY_LEVEL[r.level])}"></span>` : "";
+    const ask = r?.ask ? (r.ask.url ? `<a href="${esc(r.ask.url)}" target="_blank" rel="noopener">${esc(r.ask.name)}</a>` : esc(r.ask.name)) : "";
+    const why = r
+      ? `<p class="act-why">${esc(r.reason)}${r.fix ? ` <strong>${esc(r.fix)}</strong>` : ""}${ask && r.ask.dateUpdated ? ` <span class="meta">${ask} last touched ${esc(shortDay(r.ask.dateUpdated))}</span>` : ""}</p>`
+      : "";
+    const body = items ? `<ul class="act-list">${items}</ul>` : `<p class="meta">Nothing on their tickets.</p>`;
+    return `<details class="act-person act-${esc(r?.level ?? "none")}"${r && r.level !== "green" ? " open" : ""}><summary>${dot}<strong>${esc(p.name)}</strong> <span class="meta">${esc(plural(p.tickets, "ticket", "tickets"))}</span> ${counts}</summary>${why}${body}</details>`;
   };
 
   root.innerHTML = `${bar}
     <p class="meta">${source}${gapNote}</p>
     ${short}
-    ${active.length ? active.map(row).join("") : `<p class="sub">Nothing moved on the sprint's tickets in this window.</p>`}
-    ${quiet.length ? `<p class="meta">Nothing on their sprint tickets: ${esc(quiet.map((p) => p.name).join(", "))}.</p>` : ""}`;
+    ${tally.length ? `<p class="act-tally">${tally.map(([l, n]) => `<span class="act-dot act-${l}"></span> ${n} ${esc(ACTIVITY_LEVEL[l].toLowerCase())}`).join(" &nbsp; ")}</p>` : ""}
+    ${shown.length ? shown.map(row).join("") : `<p class="sub">Nothing moved on the sprint's tickets in this window.</p>`}
+    <p class="meta">Not counted, because you do them: tickets added to or leaving the sprint, and done (this sprint) → complete.</p>`;
 }
 
 document.addEventListener("click", (event) => {

@@ -1970,3 +1970,12 @@ main { padding-bottom: 88px; }
 .act-person > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .act-list { margin: 8px 0 0; padding-left: 18px; }
 .act-list ul { margin: 2px 0 6px; padding-left: 16px; }
+.act-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--line, #ccc); flex: none; }
+.act-dot.act-red { background: var(--red); }
+.act-dot.act-orange { background: #d9822b; }
+.act-dot.act-green { background: var(--green); }
+.act-person.act-red { border-left: 4px solid var(--red); }
+.act-person.act-orange { border-left: 4px solid #d9822b; }
+.act-person.act-green { border-left: 4px solid var(--green); }
+.act-why { margin: 6px 0 0; }
+.act-tally { display: flex; align-items: center; gap: 6px; }

@@ -6,7 +6,8 @@
 //
 // The window is cut at each local midnight. At every cut the newest stored ClickUp
 // snapshot taken at or before it stands for that moment; consecutive ones are compared
-// (src/delta/activity.js), and the events are gathered by person. The answer names the
+// (src/delta/activity.js), the events are gathered by person, and each person is rated
+// red, orange or green against their open sprint tickets, most concerning first. The answer names the
 // snapshots it used and how far each sits from its cut, rather than claiming exact
 // midnights it does not have. Read only: nothing is collected or written here.
 
@@ -78,6 +79,12 @@ export default async (req) => {
     // The earliest snapshot stood in for a start nothing was old enough to cover.
     coversWindow: Boolean(points[0]?.coversWindow),
     days,
-    people: activityByPerson(events, { roster }),
+    // Judged against open sprint work as of the window's last snapshot. Alex is not rated.
+    people: activityByPerson(events, {
+      roster,
+      current: last?.snapshot ?? null,
+      me: config.people?.alex?.clickupUserId ?? null,
+      windowLabel: { today: "today", yesterday: "yesterday", wtd: "this week" }[window],
+    }),
   });
 };

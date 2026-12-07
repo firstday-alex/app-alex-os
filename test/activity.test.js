@@ -43,19 +43,18 @@ const ana = { id: 1, username: "Ana Ruiz" };
 const ben = { id: 2, username: "Ben Ode" };
 const task = (id, status, bucket, extra = {}) => ({ id, name: `Ticket ${id}`, url: `https://x/${id}`, status, bucket, assignees: [ana], commentCount: 0, ...extra });
 
-test("status moves, finishes, additions and pick-ups land on the ticket's people", () => {
+test("status moves, finishes and pick-ups land on the ticket's people", () => {
   const before = { items: [task("a", "to do", "notStarted"), task("b", "in qa", "inProgress"), task("c", "in progress", "inProgress")] };
   const after = {
     items: [
       task("a", "in progress", "inProgress"),
       task("b", "done (this sprint)", "done"),
       task("c", "in progress", "inProgress", { assignees: [ana, ben] }),
-      task("d", "to do", "notStarted", { assignees: [] }),
     ],
   };
   const events = pairActivity(before, after, { dayKey: "2026-10-15" });
   const kinds = events.map((e) => `${e.taskId}:${e.kind}:${e.people.map((p) => p.name).join("+")}`);
-  assert.deepEqual(kinds, ["a:moved:Ana Ruiz", "b:finished:Ana Ruiz", "c:pickedUp:Ben Ode", "d:added:Nobody assigned"]);
+  assert.deepEqual(kinds, ["a:moved:Ana Ruiz", "b:finished:Ana Ruiz", "c:pickedUp:Ben Ode"]);
   assert.equal(events[0].from, "to do");
   assert.equal(events[0].to, "in progress");
 });
@@ -91,7 +90,7 @@ test("by person: counts are tickets, one row per ticket across days, quiet roste
   const people = activityByPerson([...tue, ...mon], { roster: [{ clickupUserId: "1", name: "Ana Ruiz" }, { clickupUserId: "9", name: "Cy Quiet" }] });
   const [first, quiet] = people;
   assert.equal(first.name, "Ana Ruiz");
-  assert.deepEqual(first.counts, { finished: 1, moved: 1, added: 0, pickedUp: 0, commented: 0 });
+  assert.deepEqual(first.counts, { finished: 1, moved: 1, pickedUp: 0, commented: 0 });
   assert.equal(first.tickets, 1);
   assert.equal(first.items.length, 1);
   assert.deepEqual(first.items[0].events.map((e) => `${e.dayKey}:${e.kind}`), ["2026-10-12:moved", "2026-10-13:finished"]);
@@ -100,10 +99,68 @@ test("by person: counts are tickets, one row per ticket across days, quiet roste
   assert.equal(quiet.tickets, 0);
 });
 
+test("Alex's housekeeping is not counted: joining or leaving the sprint, done (this sprint) to complete", () => {
+  const before = { items: [task("a", "done (this sprint)", "done"), task("gone", "in progress", "inProgress")] };
+  const after = { items: [task("a", "complete", "done"), task("new", "to do", "notStarted")] };
+  assert.deepEqual(pairActivity(before, after, { dayKey: "2026-10-15" }), []);
+});
+
 test("nobody assigned sorts last", () => {
-  const events = pairActivity({ items: [] }, { items: [task("d", "to do", "notStarted", { assignees: [] }), task("e", "to do", "notStarted")] }, { dayKey: "2026-10-15" });
-  const people = activityByPerson(events);
+  const before = { items: [task("d", "to do", "notStarted", { assignees: [] }), task("e", "to do", "notStarted")] };
+  const after = { items: [task("d", "in progress", "inProgress", { assignees: [] }), task("e", "in progress", "inProgress")] };
+  const people = activityByPerson(pairActivity(before, after, { dayKey: "2026-10-15" }));
   assert.deepEqual(people.map((p) => p.name), ["Ana Ruiz", "Nobody assigned"]);
+});
+
+const cy = { id: 3, username: "Cy Quiet" };
+const dee = { id: 4, username: "Dee Talk" };
+
+test("red, orange, green: most concerning first, each with its numbers and who to ask about what", () => {
+  const before = {
+    items: [
+      task("a1", "in progress", "inProgress"),
+      task("a2", "in progress", "inProgress"),
+      task("c1", "in progress", "inProgress", { assignees: [cy], dateUpdated: 100 }),
+      task("c2", "to do", "notStarted", { assignees: [cy], dateUpdated: 50 }),
+      task("d1", "in progress", "inProgress", { assignees: [dee], commentCount: 1 }),
+      task("d2", "in progress", "inProgress", { assignees: [dee], dateUpdated: 10 }),
+    ],
+  };
+  const after = {
+    items: [
+      task("a1", "in qa", "inProgress"),
+      task("a2", "done (this sprint)", "done"),
+      task("c1", "in progress", "inProgress", { assignees: [cy], dateUpdated: 100 }),
+      task("c2", "to do", "notStarted", { assignees: [cy], dateUpdated: 50 }),
+      task("d1", "in progress", "inProgress", { assignees: [dee], commentCount: 2, lastComment: { userId: "4", user: "Dee Talk", date: 5 } }),
+      task("d2", "in progress", "inProgress", { assignees: [dee], dateUpdated: 10 }),
+    ],
+  };
+  const events = pairActivity(before, after, { dayKey: "2026-10-15", startMs: 0 });
+  const roster = [ana, cy, dee, { id: 5, username: "Eve Empty" }].map((u) => ({ clickupUserId: String(u.id), name: u.username }));
+  const people = activityByPerson(events, { roster, current: after, windowLabel: "today" });
+  assert.deepEqual(people.map((p) => `${p.name}:${p.rating?.level}`), ["Cy Quiet:red", "Dee Talk:orange", "Eve Empty:orange", "Ana Ruiz:green"]);
+
+  const [cyRow, deeRow] = people;
+  assert.equal(cyRow.rating.reason, "2 open sprint tickets, 1 in progress; none moved, finished or got a comment today.");
+  // The In Progress ticket is asked about before an older Not Started one.
+  assert.equal(cyRow.rating.ask.taskId, "c1");
+  assert.match(cyRow.rating.fix, /^Ask Cy where "Ticket c1" stands\.$/);
+  assert.match(deeRow.rating.reason, /comments only, no ticket moved or finished today/);
+  assert.equal(deeRow.rating.ask.taskId, "d2");
+  assert.equal(people[2].rating.reason, "No open sprint tickets.");
+  assert.equal(people[3].rating.fix, null);
+});
+
+test("half or more of the In Progress work untouched is orange even with a move; Alex is not rated", () => {
+  const before = { items: ["1", "2", "3"].map((id) => task(id, "in progress", "inProgress")) };
+  const after = { items: [task("1", "in qa", "inProgress"), task("2", "in progress", "inProgress"), task("3", "in progress", "inProgress")] };
+  const events = pairActivity(before, after, { dayKey: "2026-10-15" });
+  const [ana1] = activityByPerson(events, { current: after });
+  assert.equal(ana1.rating.level, "orange");
+  assert.match(ana1.rating.reason, /2 of 3 in progress not touched/);
+  const [me] = activityByPerson(events, { current: after, me: "1" });
+  assert.equal(me.rating, null);
 });
 
 test("the endpoint compares the snapshot before midnight with the latest, and needs a session", async () => {
