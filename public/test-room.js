@@ -127,6 +127,7 @@ export const LAYER_WORDS = {
  */
 export function resolveCode(text, codes, knownPaths = []) {
   if (!codes || !String(text ?? "").trim()) return null;
+  if (isExcludeTag(text)) return null; // a page to stay off, never one to run on
   const key = String(text).trim().toUpperCase().replace(/[\s_]+/g, "-").replace(/-+/g, "-").replace(/^BROAD-(?!PDP$)/, "");
   const groups = codes.groups ?? {};
   const g = groups[key] ?? groups[codeKey(text)] ?? LAYER_WORDS[key];
@@ -162,7 +163,14 @@ export function resolveCode(text, codes, knownPaths = []) {
  * site-wide, but "[Checkout] ..." in its name says it runs at checkout. Page rules always win.
  */
 export function withNameTag(name, where, codes = null) {
-  if (!where || where.scope !== "sitewide") return where;
+  if (!where) return where;
+  // "[Exclude-KDE-PDP]" names pages the test stays off. Page rules win: the tag only
+  // fills in when Intelligems carries no negative rule.
+  if (!(where.excludes ?? []).length) {
+    const off = excludeTags(name).flatMap((code) => resolveCode(code, codes ?? {})?.rules ?? []);
+    if (off.length) where = { ...where, excludes: off };
+  }
+  if (where.scope !== "sitewide") return where;
   const tags = [...String(name ?? "").matchAll(/\[([^\]]+)\]/g)].map((m) => resolveCode(m[1], codes ?? {})?.layer).filter(Boolean);
   return tags.includes("checkout") && !tags.includes("sitewide") ? { ...where, scope: "checkout" } : where;
 }
@@ -189,6 +197,17 @@ export function targetMatches(text, path, codes = null, knownPaths = []) {
   if (p === "/") return want.every((w) => w === "home" || w === "homepage");
   const have = new Set(words(p));
   return want.every((w) => have.has(w));
+}
+
+/** "[Exclude-KDE-PDP]", "Exclude KDE PDP", "Excl-TDK": a tag naming pages to stay off. */
+export const isExcludeTag = (text) => /^\s*excl(?:ude)?[\s:_-]+/i.test(String(text ?? ""));
+/** The codes in a name's exclude tags: "[Broad-PDP] [Exclude-KDE-PDP] x" → ["KDE-PDP"]. */
+export function excludeTags(name) {
+  return [...String(name ?? "").matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]).filter(isExcludeTag).map((t) => t.replace(/^\s*excl(?:ude)?[\s:_-]+/i, "").trim()).filter(Boolean);
+}
+/** Whether a test's place covers a path: on one of its pages and off all its excludes. */
+export function testCovers(where, path) {
+  return (where?.pages ?? []).some((rule) => onPage(rule, path)) && !(where?.excludes ?? []).some((rule) => onPage(rule, path));
 }
 
 /** Whether a test's page rule matches a path; "contains" and "endsWith" are read loosely. */
@@ -227,7 +246,7 @@ export function testRoom(traffic, tests, opts = {}) {
     const perDay = (r.checkouts ?? 0) / days;
     const daysToGate = perDay > 0 ? Math.max(gate.minDaysRunning, Math.ceil(need / perDay)) : null;
     const type = pageType(r.type, r.path);
-    const on = live.filter((t) => t.where?.scope === "pages" && (t.where.pages ?? []).some((rule) => onPage(rule, r.path)));
+    const on = live.filter((t) => t.where?.scope === "pages" && testCovers(t.where, r.path));
     return {
       path: r.path,
       type,

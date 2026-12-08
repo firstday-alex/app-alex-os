@@ -14,7 +14,7 @@
 // orders per arm): when each test will pass it, and which will not pass it inside the
 // longest a test should run (maxDays). Pure; the page renders what this returns.
 
-import { targetMatches, resolveCode, withNameTag } from "./test-room.js";
+import { targetMatches, resolveCode, withNameTag, testCovers } from "./test-room.js";
 
 const DAY = 86_400_000;
 const STOP = new Set(["test", "tests", "launch", "queue", "dev", "lp", "build", "exp", "design", "plan", "bug", "ab", "offer", "the", "and", "vs", "v1", "v2", "v3", "v4", "new", "page", "pages", "products", "with", "for", "on", "of", "a", "to", "us", "online", "store", "site", "wide", "sitewide"]);
@@ -36,6 +36,20 @@ function samePage(a, b) {
   if (a.path === b.path) return true;
   const loose = (x) => x.match && x.match !== "equals";
   return (loose(a) && b.path.includes(a.path)) || (loose(b) && a.path.includes(b.path));
+}
+
+/** Whether a path is on a test's exclude list ("URL does not contain kids-enrichment-vitamin"). */
+const excluded = (path, excludes) => (excludes ?? []).some((x) => (x.match && x.match !== "equals" ? path.includes(x.path) : path === x.path || path.endsWith(x.path)));
+
+/**
+ * Whether two page rules from two tests land on the same page, minding what each stays
+ * off: "every PDP but KDE's" and "KDE's PDP" do not meet. Two broad rules still meet,
+ * whatever either leaves out.
+ */
+function rulesMeet(p, q, a, b) {
+  if (!samePage(p, q)) return false;
+  const concrete = p.match && p.match !== "equals" ? (q.match && q.match !== "equals" ? null : q.path) : p.path;
+  return !concrete || !(excluded(concrete, a.excludes) || excluded(concrete, b.excludes));
 }
 
 /** A path as a short readable label: "/products/kids-enrichment-vitamin" → "PDP kids-enrichment-vitamin". */
@@ -106,6 +120,7 @@ export function testCapacity(tests, queue = [], opts = {}) {
       pages: where.pages ?? [],
       device: where.device ?? null,
       sends: where.sends ?? [],
+      excludes: where.excludes ?? [],
       pace: pace(t, { gate, maxDays, now }),
       words: new Set(bracketTokens(t.name)),
       pageWords: new Set([...(where.pages ?? []).map((p) => p.path), ...(where.sends ?? [])].flatMap((p) => tokens(p))),
@@ -120,7 +135,7 @@ export function testCapacity(tests, queue = [], opts = {}) {
       if (a.device && b.device && a.device !== b.device) continue;
       let where = null;
       if (a.scope === "pages" && b.scope === "pages") {
-        const shared = a.pages.filter((p) => b.pages.some((q) => samePage(p, q)));
+        const shared = a.pages.filter((p) => b.pages.some((q) => rulesMeet(p, q, a, b)));
         if (shared.length) where = shared.map((p) => p.path).join(", ");
       } else if (a.scope === b.scope && a.scope !== "pages") where = a.scope === "checkout" ? "checkout and shipping" : "every page";
       if (where) collisions.push({ a: a.name, b: b.name, where });
@@ -168,7 +183,9 @@ export function testCapacity(tests, queue = [], opts = {}) {
     const pieces = aim ? aim.split(/[,;\]\[]+/).map((x) => x.trim()).filter(Boolean) : [];
     const known = Boolean(aim) && (/\/(pages|products|collections)\//i.test(aim) || pieces.some((x) => resolveCode(x, opts.codes)));
     const hits = live.filter((t) => {
-      const aimed = Boolean(aim) && ([...t.pages.map((x) => x.path), ...t.sends].some((path) => targetMatches(aim, path, opts.codes)) || (t.scope !== "pages" && pieces.some((x) => resolveCode(x, opts.codes)?.layer === t.scope)));
+      // The ticket's pages from the code table, checked against the test's pages and what it stays off.
+      const aimRules = pieces.flatMap((x) => resolveCode(x, opts.codes)?.rules ?? []);
+      const aimed = Boolean(aim) && ([...t.pages.map((x) => x.path), ...t.sends].some((path) => targetMatches(aim, path, opts.codes) && !excluded(path, t.excludes)) || (t.scope === "pages" && aimRules.some((r) => t.pages.some((tp) => rulesMeet(r, tp, { excludes: [] }, t)))) || (t.scope !== "pages" && pieces.some((x) => resolveCode(x, opts.codes)?.layer === t.scope)));
       if (aimed || known) return aimed;
       if (paths.some((p) => [...t.pages, ...t.sends.map((x) => ({ path: x, match: "equals" }))].some((tp) => samePage({ path: p, match: "equals" }, tp)))) return true;
       if (bracketTokens(q.name).some((w) => t.words.has(w))) return true;

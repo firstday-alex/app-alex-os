@@ -27,7 +27,7 @@ test("page targeting: URL rules, split-test origins and destinations, checkout, 
     experiencePageTargeting: [{ filterType: "url", expression: [{ query: { type: "urlPath", filter: "contains", value: "https://firstday.com/products/kids-enrichment-vitamin" } }] }],
     audience: { filters: [{ expression: [{ query: { type: "device", value: "mobile" } }] }] },
   });
-  assert.deepEqual(pdp, { scope: "pages", pages: [page("/products/kids-enrichment-vitamin", "contains")], device: "mobile", sends: [] });
+  assert.deepEqual(pdp, { scope: "pages", pages: [page("/products/kids-enrichment-vitamin", "contains")], device: "mobile", sends: [], excludes: [] });
   const split = testPages({ variations: [{ redirects: [{ originUrl: "https://firstday.com/pages/kde-bts/", destinationUrl: "https://firstday.com/pages/fbb-grid?view=v2" }] }] });
   assert.deepEqual(split.pages, [page("/pages/kde-bts")]);
   assert.deepEqual(split.sends, ["/pages/fbb-grid"]);

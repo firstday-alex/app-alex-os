@@ -140,16 +140,24 @@ export function pathOf(value) {
  * every order passes through) or "sitewide" (no page rule: every page).
  */
 export function testPages(detail) {
-  if (!detail) return { scope: "sitewide", pages: [], device: null, sends: [] };
+  if (!detail) return { scope: "sitewide", pages: [], device: null, sends: [], excludes: [] };
   const pages = [];
   const add = (value, match) => {
     const path = pathOf(value);
     if (path && !pages.some((p) => p.path === path)) pages.push({ path, match: match ?? "equals" });
   };
+  // A negative rule ("URL does not contain kids-enrichment-vitamin") is a page the test
+  // stays off, not one it runs on (Alex, 2026-12-08: "[Broad-PDP] [Exclude-KDE-PDP] ...").
+  const excludes = [];
   for (const rule of detail.experiencePageTargeting ?? []) {
     for (const e of rule.expression ?? []) {
       const q = e.query ?? e;
-      if (q?.value && /url/i.test(String(q.type ?? rule.filterType ?? "url"))) add(q.value, q.filter);
+      if (!q?.value || !/url/i.test(String(q.type ?? rule.filterType ?? "url"))) continue;
+      const negative = negativeMatch(q.filter);
+      if (negative) {
+        const path = pathOf(q.value);
+        if (path && !excludes.some((x) => x.path === path)) excludes.push({ path, match: negative });
+      } else add(q.value, q.filter);
     }
   }
   // A split test's variant sends traffic to another page: that page is in use too, though
@@ -168,10 +176,22 @@ export function testPages(detail) {
     .map((e) => e.query ?? e)
     .find((q) => /device/i.test(String(q?.type ?? q?.key ?? "")) && q?.value);
   const device = deviceRule ? String(deviceRule.value).toLowerCase() : null;
-  if (pages.length) return { scope: "pages", pages, device, sends };
+  if (pages.length) return { scope: "pages", pages, device, sends, excludes };
   const types = detail.testTypes ?? {};
-  if (types.hasTestShipping || types.hasTestCheckoutBlocks || types.hasTestPostPurchase) return { scope: "checkout", pages: [], device, sends };
-  return { scope: "sitewide", pages: [], device, sends };
+  if (types.hasTestShipping || types.hasTestCheckoutBlocks || types.hasTestPostPurchase) return { scope: "checkout", pages: [], device, sends, excludes };
+  return { scope: "sitewide", pages: [], device, sends, excludes };
+}
+
+/** "doesNotContain" → "contains", "notEquals" → "equals"; null for a positive filter. */
+export function negativeMatch(filter) {
+  const f = String(filter ?? "");
+  const m = f.match(/^(?:doesNot|does_not_|not_?|isNot)(.*)$/i);
+  if (!m) return null;
+  const rest = m[1].toLowerCase().replace(/[_\s]/g, "");
+  if (/^contain/.test(rest)) return "contains";
+  if (/^start/.test(rest)) return "startsWith";
+  if (/^end/.test(rest)) return "endsWith";
+  return "equals";
 }
 
 /**

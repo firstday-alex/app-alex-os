@@ -9456,7 +9456,8 @@ function renderLiveTests() {
     if (t.scope === "checkout") return `<span class="chip warn">Checkout / shipping</span>${dev}`;
     if (t.scope === "sitewide") return `<span class="chip warn">Every page</span>${dev}`;
     const sends = (t.sends ?? []).length ? `<br><span class="meta">sends variant traffic to ${t.sends.map((p) => esc(pageLabel(p))).join(", ")}</span>` : "";
-    return `${t.pages.map((p) => esc(pageLabel(p.path))).join("<br>")}${dev}${sends}`;
+    const off = (t.excludes ?? []).length ? `<br><span class="meta">except ${t.excludes.map((p) => esc(pageLabel(p.path).replace(/^\//, ""))).join(", ")}</span>` : "";
+    return `${t.pages.map((p) => (p.match && p.match !== "equals" ? `${esc(pageLabel(p.path))} <span class="meta">(every page under it)</span>` : esc(pageLabel(p.path)))).join("<br>")}${off}${dev}${sends}`;
   };
   const gateCell = (p) => {
     if (p.etaDays === 0) return "passed";
