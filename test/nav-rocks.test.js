@@ -43,3 +43,11 @@ test("rock alerts and rock setup leave What needs you for Rocks › Rocks at ris
   assert.ok(groups.find((g) => g.id === "rocks").pages.includes("rockrisk"));
   assert.ok(!/href="#ecomrocks"/.test(html), "the Resources duplicate of Rock map is gone");
 });
+
+test("Room to test is its own Metrics tab, badged, and off Live tests", () => {
+  assert.deepEqual(groups.find((g) => g.id === "metrics").pages, ["livetests", "roomtotest", "metrics"]);
+  const live = app.slice(app.indexOf("function renderLiveTests()"), app.indexOf("function renderLiveTests()") + 4000);
+  assert.ok(!live.includes("testRoomHtml("), "Live tests no longer draws it");
+  assert.match(app, /roomtotest: \{ n: testRoomCount\(roomResult\(\)\)/);
+  assert.match(app, /EXTRA_BADGE_PAGES = \{ metrics: \["roomtotest"\] \}/);
+});

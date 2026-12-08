@@ -119,8 +119,16 @@
     <!-- ------------------------------ live tests ------------------------------ -->
     <section class="view hidden" id="view-livetests">
       <h2>Live tests</h2>
-      <p class="sub">Every live Intelligems test, the pages it runs on, and how fast it is heading to a result; then whether there is room to launch another. A page carries one test at a time; one site-wide and one checkout test run on top.</p>
+      <p class="sub">Every live Intelligems test, the pages it runs on, and how fast it is heading to a result, and the launch queue. Room for another test is on Metrics › Room to test. A page carries one test at a time; one site-wide and one checkout test run on top.</p>
       <div id="livetests"></div>
+    </section>
+
+    <!-- ------------------------------ room to test ------------------------------ -->
+    <!-- Metrics › Room to test: moved off Live tests to its own tab (Alex, 2026-12-08). -->
+    <section class="view hidden" id="view-roomtotest">
+      <h2>Room to test</h2>
+      <p class="sub">Where traffic lands against where tests are live, by page type: pages with enough orders to read a test and carrying none, then big-traffic pages with too few orders, which suit engagement and lead capture tests. The badge counts both.</p>
+      <div id="roomtotest"></div>
     </section>
 
     <!-- ------------------------------- summary -------------------------------- -->

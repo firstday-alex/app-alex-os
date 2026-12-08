@@ -186,3 +186,11 @@ test("space, dash and underscore are the same in a code: [Probiotic PDP] = Probi
   assert.equal(targetMatches("[Probiotic PDP]", "/products/kids-belly-biotic", codes), true);
   assert.equal(targetMatches("TDK BTS", "/pages/tdk-behind-the-science-lp", codes), true);
 });
+
+test("Room to test's badge counts every page worth a test, the big-traffic few-order ones included", async () => {
+  const { testRoomCount } = await import("../public/test-room.js");
+  assert.equal(testRoomCount({ testsLoaded: true, openCount: 3, bigButThinCount: 2, bigButThin: [1, 2] }), 5);
+  assert.equal(testRoomCount({ testsLoaded: true, openCount: 0, bigButThin: [1] }), 1);
+  assert.equal(testRoomCount({ testsLoaded: false, openCount: 3, bigButThinCount: 2 }), 0, "unknown when tests did not load");
+  assert.equal(testRoomCount(null), 0);
+});

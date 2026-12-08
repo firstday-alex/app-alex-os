@@ -16,7 +16,7 @@ import { reportHtml } from "./kudos-report.js";
 import { groupStarred } from "./starred.js";
 import { backlogCleanup, oldAndStale, laddersUp, REQUIRED as BACKLOG_REQUIRED } from "./backlog-cleanup.js";
 import { testCapacity, pageLabel } from "./test-capacity.js";
-import { testRoom, pathLabel, targetMatches, resolveCode, codesFromRows } from "./test-room.js";
+import { testRoom, testRoomCount, pathLabel, targetMatches, resolveCode, codesFromRows } from "./test-room.js";
 import { landingPages } from "./landing-pages.js";
 import { buildChanges, buildLastWeekWins, buildStandupUpdate, buildThisWeekWins, changeLine, changesText, lastWeekText, standupUpdateText, windowStart } from "./update-text.js";
 
@@ -166,6 +166,7 @@ function render() {
   part("the sprint", () => renderLayer2(report));
   part("the backlog", () => renderBacklog());
   part("Live tests", () => renderLiveTests());
+  part("Room to test", () => renderRoomToTest());
   part("Landing pages", () => renderLandingPages());
   part("the update", () => renderUpdate(report));
   // Only when it is the page on screen: it calls the server, which other pages do not need.
@@ -3981,8 +3982,9 @@ function drawTopBadges() {
     const g = tab.dataset.group;
     const pages = NAV_GROUPS.find((x) => x.id === g)?.pages ?? [];
     const byPage = PAGE_BADGED_GROUPS.has(g) ? pages.map(([v]) => pageBadges[v]).filter((b) => b?.n) : [];
-    const n = PAGE_BADGED_GROUPS.has(g) ? byPage.reduce((t, b) => t + b.n, 0) : lastStartCounts[g];
-    const urgent = PAGE_BADGED_GROUPS.has(g) ? byPage.some((b) => b.urgent) : true;
+    const extra = (EXTRA_BADGE_PAGES[g] ?? []).reduce((t, v) => t + (pageBadges[v]?.n ?? 0), 0);
+    const n = PAGE_BADGED_GROUPS.has(g) ? byPage.reduce((t, b) => t + b.n, 0) : (lastStartCounts[g] ?? 0) + extra;
+    const urgent = PAGE_BADGED_GROUPS.has(g) ? byPage.some((b) => b.urgent) : Boolean(lastStartCounts[g]);
     if (n) tab.insertAdjacentHTML("beforeend", `<span class="tab-badge${urgent ? "" : " quiet"}" title="${esc(plural(n, "thing", "things"))} to act on${PAGE_BADGED_GROUPS.has(g) ? "" : " in Start here"}">${esc(n)}</span>`);
   }
 }
@@ -7920,7 +7922,7 @@ const NAV_GROUPS = [
   // with badging in top level nav").
   { id: "rocks", pages: [["rockmoves", "Rock moves"], ["rockrisk", "Rocks at risk"], ["plan", "Quarter"], ["rocks", "Rocks"], ["ecomrocks", "Rock map"]] },
   { id: "planning", pages: [["backlog", "Backlog"], ["landingpages", "Landing pages"], ["workshop", "Workshop"], ["ideation", "Ideation"]] },
-  { id: "metrics", pages: [["livetests", "Live tests"], ["metrics", "Store metrics"]] },
+  { id: "metrics", pages: [["livetests", "Live tests"], ["roomtotest", "Room to test"], ["metrics", "Store metrics"]] },
   { id: "post", pages: [["mystandup", "1. My stand-up"], ["upsu", "2. Team update"], ["summary", "3. Daily summary"], ["speech", "4. Speak"]] },
 ];
 // On a wide screen the drawer stays open beside the page and is the nav.
@@ -7931,6 +7933,8 @@ const lastInGroup = {};
 const VIEW_TITLES = { setup: "Setup", ecomrocks: "Ecom Rocks" };
 // Groups whose top tab badge adds up their pages' badges, not Start here's items.
 const PAGE_BADGED_GROUPS = new Set(["rocks"]);
+// Groups whose top tab badge adds these pages' badges to Start here's items.
+const EXTRA_BADGE_PAGES = { metrics: ["roomtotest"] };
 
 function renderSubtabs(name) {
   const group = groupOf(name);
@@ -7968,6 +7972,7 @@ function pageCounts(items) {
     donehygiene: { n: hygiene, urgent: openNoRock > 0 },
     rockrisk: { n: rockRiskFlags().length, urgent: offCourse > 0 },
     reportcard: { n: reportCardSuggested(), urgent: false },
+    roomtotest: { n: testRoomCount(roomResult()), urgent: false },
     rockmoves: rockMovesBadge(),
     thisweek: { n: wins ? 1 : 0, urgent: false },
   };
@@ -9438,7 +9443,7 @@ function renderLiveTests() {
   const ig = d.intelligems;
   const settings = { ...(d.testCapacitySettings ?? {}), pageCodes: liveCodes(d) };
   if (!ig?.tests) {
-    box.innerHTML = `<div class="note"><strong>Tests not loaded.</strong> ${esc(state.report.sections?.intelligems?.reason ?? "The Intelligems pull did not run.")}</div>${testRoomHtml(d, null, settings)}${pageCodesHtml(d)}`;
+    box.innerHTML = `<div class="note"><strong>Tests not loaded.</strong> ${esc(state.report.sections?.intelligems?.reason ?? "The Intelligems pull did not run.")}</div>${pageCodesHtml(d)}`;
     return;
   }
   const queue = launchQueue(d, settings);
@@ -9500,7 +9505,7 @@ function renderLiveTests() {
       <p class="sub">ClickUp tickets marked Test is Launch Ready, where each is meant to run (🧪 Test Targeting), and whether that lands on a page a live test already holds. Without Test Targeting the overlap is a guess from the ticket name: set it in ClickUp.</p>
       ${launch}
     </details>
-    ${testRoomHtml(d, ig.tests, settings)}
+    <p class="meta">Where there is room for another test is on its own tab: <a href="#roomtotest">Room to test →</a></p>
     ${pageCodesHtml(d)}
     <details class="section"><summary><h2>Pages under test</h2><span class="sec-count">${esc(c.pages.length)}</span></summary>${pages}</details>`;
 }
@@ -9674,12 +9679,31 @@ function opportunitiesHtml(r, n, pc) {
         .join("")}</tbody></table></div>${r.openCount > r.openPages.length ? `<p class="meta">Top ${esc(r.openPages.length)} of ${esc(r.openCount)}.</p>` : ""}`
     : `<p class="sub">None: every page with enough orders carries a test.</p>`;
   const thin = r.bigButThin.length
-    ? `<h3>Big traffic, too few orders to read on orders</h3><p class="sub">Over 10,000 sessions and no test, but under ${esc(r.need)} checkouts in ${esc(r.maxDays)} days. Test these on add to cart or click-through, or fix the page first.</p>
+    ? `<h3>Big traffic, too few orders: engagement and lead capture tests <span class="mt-n">${esc(r.bigButThinCount ?? r.bigButThin.length)}</span></h3><p class="sub">Over 10,000 sessions and no test, but under ${esc(r.need)} checkouts in ${esc(r.maxDays)} days, so a test cannot be read on orders in time. Good for tests judged on engagement or lead capture instead: add to cart, click-through, email or SMS sign-ups.</p>
       <div class="scroll"><table><thead><tr><th>Page</th><th>Type</th><th>Sessions</th><th>Checkouts</th><th>Checkout rate</th><th>Queued for it</th></tr></thead><tbody>${r.bigButThin
         .map((p) => `<tr><td class="wrap">${esc(pathLabel(p.path))}</td><td>${esc(typeLabel[p.type] ?? p.type)}</td><td>${n(p.sessions)}</td><td>${n(p.checkouts)}</td><td>${p.checkoutRate == null ? "—" : `${(p.checkoutRate * 100).toFixed(1)}%`}</td><td class="wrap">${queued(p)}</td></tr>`)
         .join("")}</tbody></table></div>`
     : "";
   return `<h3>Pages worth a test, carrying none</h3><p class="sub">Enough checkouts to read a test inside ${esc(r.maxDays)} days, biggest first, with any launch-ready ticket whose 🧪 Test Targeting names the page.</p>${open}${thin}`;
+}
+
+/* Metrics › Room to test (Alex, 2026-12-08: its own tab, badged with every page worth a
+   test, the big-traffic few-order pages included). */
+function roomSettings(d) {
+  return { ...(d.testCapacitySettings ?? {}), pageCodes: liveCodes(d) };
+}
+function roomResult() {
+  const d = state.report?.detail;
+  if (!d) return null;
+  const settings = roomSettings(d);
+  return testRoom(d.shopify?.pageTraffic, d.intelligems?.tests ?? null, { gate: settings.gate ?? undefined, maxDays: settings.maxDays, queue: launchQueue(d, settings), codes: settings.pageCodes });
+}
+function renderRoomToTest() {
+  const box = $("roomtotest");
+  if (!box || $("view-roomtotest")?.classList.contains("hidden")) return;
+  if (!state.report) return void (box.innerHTML = `<p class="sub">Loading the readout…</p>`);
+  const d = state.report.detail ?? {};
+  box.innerHTML = `${d.intelligems?.tests ? "" : `<div class="note"><strong>Tests not loaded.</strong> ${esc(state.report.sections?.intelligems?.reason ?? "The Intelligems pull did not run.")} Which pages are free cannot be told.</div>`}${testRoomHtml(d, d.intelligems?.tests ?? null, roomSettings(d))}`;
 }
 
 /** Room to test, by page type: where traffic lands against where tests are live. See test-room.js. */
@@ -9844,6 +9868,7 @@ function showView(name) {
   if (name === "scorecard") renderScorecard();
   if (name === "metrics") renderMetrics();
   if (name === "livetests") renderLiveTests();
+  if (name === "roomtotest") renderRoomToTest();
   if (name === "summary") {
     if (!speech.loaded) loadSpeech();
     if (!slackTodo.data && !slackTodo.loading) loadSlackTodos();

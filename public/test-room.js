@@ -315,6 +315,7 @@ export function testRoom(traffic, tests, opts = {}) {
     openPages: openPages.slice(0, opts.top ?? 25),
     openCount: openPages.length,
     bigButThin: bigButThin.slice(0, opts.top ?? 25),
+    bigButThinCount: bigButThin.length,
     // Launch-ready tickets whose targeting names no page in the traffic: to place by hand.
     unplaced: queue.filter((q) => !pages.some((p) => targetMatches(q.testTargeting, p.path, opts.codes, knownPaths))).map((q) => ({ id: q.id, name: q.name, url: q.url ?? null, testTargeting: q.testTargeting ?? null })),
     verdict,
@@ -322,6 +323,18 @@ export function testRoom(traffic, tests, opts = {}) {
 }
 
 const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : "0%");
+
+/**
+ * Pages worth a test, for the Room to test badge (Alex, 2026-12-08: "badge metrics and the
+ * subnav based on how many pages worth a test ... the big traffic too few orders are good
+ * opportunities just for more engagement / lead capture tests ... include all those"):
+ * pages with enough orders and no test, plus big-traffic pages with too few orders and no
+ * test. Zero when live tests did not load, since then which pages are free is unknown.
+ */
+export function testRoomCount(r) {
+  if (!r?.testsLoaded) return 0;
+  return (r.openCount ?? 0) + (r.bigButThinCount ?? r.bigButThin?.length ?? 0);
+}
 
 /** "/products/kids-belly-biotic" → "PDP kids-belly-biotic". */
 export function pathLabel(path) {
