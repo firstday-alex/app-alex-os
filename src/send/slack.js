@@ -21,7 +21,7 @@ export function identityBlock() {
   };
 }
 
-async function slackCall(method, payload, { token, logger, fetchImpl, sleep, config }) {
+export async function slackCall(method, payload, { token, logger, fetchImpl, sleep, config }) {
   const http = config?.system?.http ?? {};
   const { body } = await httpJson(`${SLACK_API}/${method}`, {
     method: "POST",

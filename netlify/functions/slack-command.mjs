@@ -1,4 +1,7 @@
-// Slack slash commands. Two:
+// Slack slash commands. Three:
+//   /ecom-reminder-alex <text> [message link] [due:fri] [check:12/15]
+//                           adds a ClickUp reminder (src/send/reminder-command.js). Any
+//                           command with "reminder" in its name.
 //   /ticket <message link>  turns that message's thread into a Site Backlog ticket, like the
 //                           "Create ClickUp ticket" shortcut (src/send/clickup-ticket.js).
 //                           Any command with "ticket" in its name. Slack does not tell a
@@ -15,6 +18,7 @@ import { Store } from "../../src/lib/storage.js";
 import { verifySlackSignature, IDENTITY_LINE } from "../../src/send/slack.js";
 import { handleNoteCommand, whoFields } from "../../src/send/slack-notes.js";
 import { threadFromLink, handOffTicket } from "../../src/send/clickup-ticket.js";
+import { handleReminderCommand } from "../../src/send/reminder-command.js";
 
 const say = (text) => ({ response_type: "ephemeral", text: `${IDENTITY_LINE} ${text}` });
 
@@ -50,6 +54,16 @@ export default async (req) => {
   const params = new URLSearchParams(rawBody);
   const config = loadConfig();
   logger.info("slack.command_received", { command: params.get("command"), ...whoFields(params.get("user_id"), config, params.get("enterprise_id")) });
+  if (/reminder/i.test(params.get("command") ?? "")) {
+    try {
+      const store = await Store.open({ config, logger });
+      const body = await handleReminderCommand({ params, config, store, logger });
+      return body ? json(body) : new Response("", { status: 200 });
+    } catch (err) {
+      logger.error("reminder.command_failed", { err });
+      return params.get("user_id") === config.people?.alex?.slackUserId ? json(say(`I could not add that reminder: ${err.message}`)) : new Response("", { status: 200 });
+    }
+  }
   if (/ticket/i.test(params.get("command") ?? "")) {
     try {
       const body = await handleTicketCommand({ params, config, logger });

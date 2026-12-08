@@ -1,4 +1,8 @@
-// Slack's interactivity endpoint. Four kinds of click land here.
+// Slack's interactivity endpoint. Five kinds of click land here.
+//
+// "Add ECOM reminder", the message shortcut (callback id ecom_reminder): opens a form filled
+// from the message, and its submission adds a ClickUp reminder linked to that message
+// (src/send/reminder-command.js). Alex only.
 //
 // "Create ClickUp ticket", the message shortcut (callback id clickup_ticket): turns the
 // whole thread, files included, into a Site Backlog ticket (src/send/clickup-ticket.js).
@@ -26,6 +30,7 @@ import { SLACK_TRIAGE } from "../../src/render/report.js";
 import { verifySlackSignature, IDENTITY_LINE } from "../../src/send/slack.js";
 import { handleSaveShortcut, SAVE_NOTE_CALLBACK, whoFields, messageLink } from "../../src/send/slack-notes.js";
 import { TICKET_CALLBACK, threadOf, handOffTicket } from "../../src/send/clickup-ticket.js";
+import { REMINDER_CALLBACK, REMINDER_VIEW, handleReminderShortcut, handleReminderSubmission } from "../../src/send/reminder-command.js";
 
 /** Replies through the response_url, the only way a block action can change its message. */
 async function respond(payload, body, logger) {
@@ -122,6 +127,26 @@ export default async (req) => {
 
   const action = (payload.actions ?? [])[0];
   const config = loadConfig();
+
+  // "Add ECOM reminder": the form, then the reminder. Alex only; anyone else gets nothing.
+  if (payload.type === "message_action" && payload.callback_id === REMINDER_CALLBACK) {
+    try {
+      await handleReminderShortcut({ payload, config, logger, link: messageLink(payload) });
+    } catch (err) {
+      logger.error("reminder.shortcut_failed", { err });
+      if (payload.user?.id === config.people?.alex?.slackUserId) await respond(payload, ephemeral(`I could not open the reminder form: ${err.message}`), logger);
+    }
+    return new Response("", { status: 200 });
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === REMINDER_VIEW) {
+    try {
+      const body = await handleReminderSubmission({ payload, config, store: await Store.open({ config, logger }), logger });
+      return body ? new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }) : new Response("", { status: 200 });
+    } catch (err) {
+      logger.error("reminder.submit_failed", { err });
+      return new Response(JSON.stringify({ response_action: "errors", errors: { text: `Not added: ${err.message}`.slice(0, 150) } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+  }
 
   // "Create ClickUp ticket": Alex only; anyone else gets no reply at all.
   if (payload.type === "message_action" && payload.callback_id === TICKET_CALLBACK) {
