@@ -92,6 +92,15 @@
       <div id="cleaning"></div>
     </section>
 
+    <!-- ---------------------------- flag report card ----------------------------- -->
+    <!-- Cleaning › Flag report card (Alex, 2026-12-08): what became of each rule's flags, so a
+         rule you keep dismissing or putting off is turned down. Was Noisy rules in Setup. -->
+    <section class="view hidden" id="view-reportcard">
+      <h2>Flag report card</h2>
+      <p class="sub">Each kind of flag, and what you did with the ones it raised over the last four weeks: fixed, waiting on someone, put away for good, not a problem, hidden for later, or cleared without you. A rule you keep putting away or off is noise: move it to Tidy-ups. Worst first.</p>
+      <div id="rule-check"></div>
+    </section>
+
     <!-- ------------------------------- metrics -------------------------------- -->
     <section class="view hidden" id="view-metrics">
       <h2>Store metrics</h2>
@@ -335,10 +344,7 @@
         <button class="ghost" id="test-readout">Send a test readout</button>
         <span class="meta" id="test-readout-note">Posts the readout to Slack now, labelled as a test. It does not replace or block the 8&nbsp;AM send.</span>
       </div>
-          <details class="section" id="sec-rules">
-        <summary><h2>Noisy rules</h2><span class="sec-count" id="sec-rules-count"></span><span class="sec-hint">Which flag rules you keep ignoring, and one click to turn one down to a tidy-up (still in the queue under Tidy-ups, never escalating). Check it every couple of weeks.</span></summary>
-        <div id="rule-check"></div>
-      </details>
+      <p class="meta">Noisy rules moved to Cleaning › <a href="#reportcard">Flag report card</a>.</p>
       <details id="text-wrap">
         <summary>Plain text readout, byte for byte what goes to Slack</summary>
         <pre id="report-text"></pre>

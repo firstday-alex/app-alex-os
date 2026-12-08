@@ -20,11 +20,24 @@
 //                  suggested: the team may be fixing them because the readout asked.
 //   mixed          anything else, or too few to say
 //
+// The flag report card (Alex, 2026-12-08) adds what each decision was, from the decision log
+// (src/store/flag-decisions.js), which also sees what the 8 AM readouts miss: a flag hidden
+// for today, or put away for good. A flag's last decision in the window counts:
+//
+//   fixed / waiting          acted (as before)
+//   never / notProblem       dismissed (as before), now told apart
+//   hiddenToday / snoozed    hidden: pushed off, not decided
+//
+// One more verdict:
+//   pushed off     never acted on, and you keep hiding most of them for later. Suggested
+//                  for Tidy-ups too: a flag you keep putting off is raised too early or
+//                  too often.
+//
 // Plain counting over stored reports. Nothing here decides; it only reports and suggests.
 
 import { isContext } from "./flags.js";
 
-export const RULE_HEALTH_DEFAULTS = { lookbackDays: 14, minRaised: 3, ignoredAfterWorkingDays: 5 };
+export const RULE_HEALTH_DEFAULTS = { lookbackDays: 28, minRaised: 3, ignoredAfterWorkingDays: 5 };
 
 const ACTED = new Set(["done", "waiting"]);
 
@@ -39,7 +52,7 @@ const atAttention = (f) => f.severity === "attention" || f.originalSeverity === 
  * @param {Set<string>|string[]} [args.quiet]  rules already moved to Hygiene
  * @param {object} [args.opts]
  */
-export function ruleHealth({ history = [], today = [], dateKey, quiet = [], opts = {} }) {
+export function ruleHealth({ history = [], today = [], dateKey, quiet = [], decisions = [], opts = {} }) {
   const o = { ...RULE_HEALTH_DEFAULTS, ...opts };
   const quietSet = new Set(quiet);
   const days = [...history].filter((r) => r?.dateKey && r.dateKey < dateKey).sort((a, b) => a.dateKey.localeCompare(b.dateKey));
@@ -58,17 +71,40 @@ export function ruleHealth({ history = [], today = [], dateKey, quiet = [], opts
     }
   }
   const todayByKey = new Map(today.filter((f) => f.key).map((f) => [f.key, f]));
+  // Each flag's last decision in the window, from the log; "undone" takes one back.
+  const since = days[0]?.dateKey ?? dateKey;
+  const lastDecision = new Map();
+  for (const d of [...decisions].filter((x) => x?.key && (x.date ?? "") >= since).sort((a, b) => String(a.at).localeCompare(String(b.at)))) {
+    if (d.outcome === "undone") lastDecision.delete(d.key);
+    else lastDecision.set(d.key, d.outcome);
+  }
 
   const rules = new Map();
   for (const [key, k] of keys) {
-    if (!rules.has(k.rule)) rules.set(k.rule, { rule: k.rule, raised: 0, acted: 0, dismissed: 0, cleared: 0, fast: 0, ignored: 0, open: 0, canQuiet: false });
+    if (!rules.has(k.rule)) rules.set(k.rule, { rule: k.rule, raised: 0, acted: 0, fixed: 0, waiting: 0, dismissed: 0, never: 0, notProblem: 0, hidden: 0, cleared: 0, fast: 0, ignored: 0, open: 0, canQuiet: false });
     const r = rules.get(k.rule);
     r.raised += 1;
     if (k.attention) r.canQuiet = true;
-    const acted = [...k.statuses].some((s) => ACTED.has(s));
     const now = todayByKey.get(key);
-    if (acted) r.acted += 1;
-    else if (k.statuses.has("dismissed")) r.dismissed += 1;
+    const logged = lastDecision.get(key);
+    if (logged) {
+      if (logged === "fixed" || logged === "waiting") {
+        r.acted += 1;
+        r[logged] += 1;
+      } else if (logged === "never" || logged === "notProblem") {
+        r.dismissed += 1;
+        r[logged] += 1;
+      } else r.hidden += 1;
+      continue;
+    }
+    const acted = [...k.statuses].some((s) => ACTED.has(s));
+    if (acted) {
+      r.acted += 1;
+      r[k.statuses.has("done") ? "fixed" : "waiting"] += 1;
+    } else if (k.statuses.has("dismissed")) {
+      r.dismissed += 1;
+      r.notProblem += 1;
+    } else if (k.statuses.has("snoozed")) r.hidden += 1;
     else if (!now) {
       r.cleared += 1;
       if (k.seen <= 2) r.fast += 1;
@@ -83,18 +119,22 @@ export function ruleHealth({ history = [], today = [], dateKey, quiet = [], opts
     if (r.raised >= o.minRaised) {
       if (r.acted >= Math.max(1, r.raised / 4)) verdict = "needs you";
       else if (r.acted === 0 && r.ignored + r.dismissed >= Math.max(2, r.raised / 2)) verdict = "ignored";
+      else if (r.acted === 0 && r.hidden >= Math.max(2, r.raised / 2)) verdict = "pushed off";
       else if (r.acted === 0 && r.fast >= r.raised * 0.6) verdict = "clears itself";
     }
-    return { ...r, quiet: quieted, canQuiet: r.canQuiet || quieted, verdict, suggest: verdict === "ignored" && !quieted && r.canQuiet };
+    return { ...r, quiet: quieted, canQuiet: r.canQuiet || quieted, verdict, suggest: (verdict === "ignored" || verdict === "pushed off") && !quieted && r.canQuiet };
   });
-  const rank = { ignored: 0, "clears itself": 1, mixed: 2, "needs you": 3 };
+  const rank = { ignored: 0, "pushed off": 1, "clears itself": 2, mixed: 3, "needs you": 4 };
   out.sort((a, b) => b.suggest - a.suggest || rank[a.verdict] - rank[b.verdict] || b.raised - a.raised || a.rule.localeCompare(b.rule));
 
+  const sum = (k) => out.reduce((n, r) => n + (r[k] ?? 0), 0);
   return {
     since: days[0]?.dateKey ?? dateKey,
     readouts: all.length,
     rules: out,
     suggested: out.filter((r) => r.suggest).length,
+    totals: Object.fromEntries(["raised", "fixed", "waiting", "never", "notProblem", "hidden", "cleared", "ignored", "open"].map((k) => [k, sum(k)])),
+    decisionsLogged: decisions.length > 0,
   };
 }
 

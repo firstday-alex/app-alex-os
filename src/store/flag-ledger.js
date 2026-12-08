@@ -19,6 +19,7 @@
 import crypto from "node:crypto";
 import { addWorkingDays, workingDaysBetween, shiftDateKey, isWorkingDayKey } from "../lib/time.js";
 import { isContext } from "../delta/flags.js";
+import { logDecision } from "./flag-decisions.js";
 
 const DOC_KEY = "flags/ledger.json";
 
@@ -222,6 +223,12 @@ export class FlagLedger {
     doc.version = (doc.version ?? 0) + 1;
     doc.updatedAt = new Date().toISOString();
     await this.backend.set(DOC_KEY, doc);
+    // The flag report card's log. Never in the way of the decision itself.
+    try {
+      await logDecision(this.backend, { key, status, note: action?.note ?? "", by, date: today });
+    } catch (err) {
+      this.logger?.warn?.("flags.decision_log_failed", { err });
+    }
     return entry;
   }
 

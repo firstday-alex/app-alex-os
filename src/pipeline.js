@@ -27,6 +27,7 @@ import { computeFlags } from "./delta/index.js";
 import { QuarterPlanStore } from "./store/quarter-plan.js";
 import { quarterOfKey } from "../public/quarter.js";
 import { ruleHealth, applyQuietRules, RULE_HEALTH_DEFAULTS } from "./delta/rule-health.js";
+import { readDecisions } from "./store/flag-decisions.js";
 import { sortFlags } from "./delta/flags.js";
 import { buildReport } from "./render/report.js";
 import { sendReadout } from "./send/slack.js";
@@ -344,7 +345,8 @@ export async function runPipeline(opts = {}) {
         ),
       )
     ).filter(Boolean);
-    detail.ruleHealth = ruleHealth({ history, today: flags, dateKey, quiet: quietRules });
+    const decisions = await readDecisions(store.backend).catch(() => []);
+    detail.ruleHealth = ruleHealth({ history, today: flags, dateKey, quiet: quietRules, decisions });
   } catch (err) {
     logger.warn("rule_health.unavailable", { err });
   }

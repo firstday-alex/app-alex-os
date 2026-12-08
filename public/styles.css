@@ -2022,3 +2022,12 @@ main { padding-bottom: 88px; }
 .rm-form .rm-text { flex: 1 1 260px; min-width: 200px; }
 .rm-form .rm-note { flex-basis: 100%; margin: 0; }
 .rm-move { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; padding: 10px; border-radius: 10px; background: var(--amber-bg); border: 1px solid var(--amber); }
+
+/* Flag report card */
+.rule-check td.num, .rule-check th.num { text-align: right; white-space: nowrap; }
+.rule-check .rc-zero { color: var(--muted, #8a8f98); }
+.rule-check .rc-good { color: var(--green, #2f6b3f); font-weight: 600; }
+.rule-check .rc-bad { color: var(--red, #a33); font-weight: 600; }
+.rule-check .rc-warn { color: var(--amber, #a66a00); font-weight: 600; }
+.rule-check .rc-fix { display: inline-block; max-width: 22em; }
+.rc-total { margin: 4px 0 10px; }

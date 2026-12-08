@@ -270,20 +270,19 @@ function renderAllFlags({ rebuildTools = false } = {}) {
    coming to the queue and never escalate, from the next run. P1 rules cannot be. */
 
 const RULE_VERDICT = {
-  ignored: { label: "Ignored", cls: "bad", sub: "Never acted on; most sit untouched or get marked not a problem." },
-  "clears itself": { label: "Clears itself", cls: "warn", sub: "Never acted on, and most are gone within two days anyway." },
-  mixed: { label: "Mixed", cls: "", sub: "" },
-  "needs you": { label: "Needs you", cls: "good", sub: "You act on a fair share of these." },
+  ignored: { label: "Noise", cls: "bad", sub: "Never acted on; most sit untouched, are put away for good or marked not a problem.", fix: "Move it to Tidy-ups, or ask Claude to tighten the rule." },
+  "pushed off": { label: "Put off", cls: "bad", sub: "Never acted on; you keep hiding these for later.", fix: "It is raised too early or too often: move it to Tidy-ups, or ask Claude to raise it later." },
+  "clears itself": { label: "Clears itself", cls: "warn", sub: "Never acted on, and most are gone within two days anyway.", fix: "Probably fine: the team fixes these once flagged. Leave it." },
+  mixed: { label: "Mixed", cls: "", sub: "", fix: "" },
+  "needs you": { label: "Useful", cls: "good", sub: "You act on a fair share of these.", fix: "Keep it." },
 };
-
-function ruleHealthText(r) {
-  const parts = [`${r.acted} of ${r.raised} acted on`];
-  if (r.ignored) parts.push(`${r.ignored} sat a working week or more untouched`);
-  if (r.dismissed) parts.push(`${r.dismissed} marked not a problem`);
-  if (r.cleared) parts.push(`${r.cleared} cleared without you${r.fast ? ` (${r.fast} within two days)` : ""}`);
-  if (r.open) parts.push(`${r.open} open under a week`);
-  return parts.join(", ");
+/** Rules suggested for Tidy-ups and not yet moved: the page's badge. */
+function reportCardSuggested() {
+  const h = state.report?.detail?.ruleHealth;
+  const quiet = state.quietRules ?? {};
+  return (h?.rules ?? []).filter((r) => r.suggest && !Object.hasOwn(quiet, r.rule)).length;
 }
+
 
 function renderRuleCheck() {
   const host = $("rule-check");
@@ -300,6 +299,7 @@ function renderRuleCheck() {
   const quieted = Object.keys(quiet);
   sectionCount("rules", [suggested.length ? `${suggested.length} suggested for Tidy-ups` : "", quieted.length ? `${quieted.length} in Tidy-ups` : ""].filter(Boolean).join(" · ") || "nothing to change", suggested.length > 0);
 
+  const cell = (n, cls = "") => `<td class="num${n ? ` ${cls}` : " rc-zero"}">${esc(n ?? 0)}</td>`;
   const row = (r) => {
     const v = RULE_VERDICT[r.verdict] ?? RULE_VERDICT.mixed;
     const q = isQuiet(r.rule);
@@ -308,23 +308,29 @@ function renderRuleCheck() {
       : r.canQuiet
         ? `<button type="button" class="${r.suggest ? "sm" : "ghost sm"}" data-quiet="${esc(r.rule)}" data-on="1">Move to Tidy-ups</button>`
         : `<span class="meta" title="Raised as a P1, so it is never moved out of the queue">P1 rule</span>`;
+    const pct = r.raised ? Math.round((100 * (r.fixed ?? r.acted ?? 0)) / r.raised) : 0;
     return `<tr${r.suggest && !q ? ' class="rc-suggest"' : ""}>
         <td class="wrap"><strong>${esc(ruleLabel(r.rule))}</strong><br><span class="meta">${esc(r.rule)}</span></td>
-        <td><span class="chip ${esc(v.cls)}"${v.sub ? ` title="${esc(v.sub)}"` : ""}>${esc(q ? "In Tidy-ups" : v.label)}</span></td>
-        <td class="wrap">${esc(ruleHealthText(r))}</td>
+        <td><span class="chip ${esc(v.cls)}"${v.sub ? ` title="${esc(v.sub)}"` : ""}>${esc(q ? "In Tidy-ups" : v.label)}</span>${!q && v.fix ? `<br><span class="meta rc-fix">${esc(v.fix)}</span>` : ""}</td>
+        ${cell(r.raised)}
+        <td class="num"><b>${esc(pct)}%</b></td>
+        ${cell(r.fixed ?? r.acted, "rc-good")}${cell(r.waiting)}${cell(r.never, "rc-bad")}${cell(r.notProblem ?? r.dismissed, "rc-bad")}${cell(r.hidden, "rc-warn")}${cell(r.cleared)}${cell(r.ignored, "rc-bad")}
         <td>${button}</td>
       </tr>`;
   };
   // A rule quieted since it last fired still needs a way back.
   const missing = quieted.filter((rule) => !h.rules.some((r) => r.rule === rule)).map((rule) => ({ rule, raised: 0, acted: 0, verdict: "mixed", canQuiet: true }));
+  const t = h.totals;
+  const totalLine = t
+    ? [`${t.raised} flags raised`, `${t.fixed} fixed`, t.waiting ? `${t.waiting} waiting on someone` : "", t.never ? `${t.never} put away for good` : "", t.notProblem ? `${t.notProblem} not a problem` : "", t.hidden ? `${t.hidden} hidden for later` : "", t.cleared ? `${t.cleared} cleared without you` : "", t.ignored ? `${t.ignored} sat a week untouched` : ""].filter(Boolean).join(" · ")
+    : "";
   host.innerHTML = `
-    <p class="sub">${esc(plural(h.readouts, "readout", "readouts"))} since ${esc(fmtDay(h.since))}: how many flags each rule raised and what became of them.
-      A rule you never act on, whose flags mostly sit untouched, is suggested for Tidy-ups. It is still in your queue, under the Tidy-ups filter, but sits below everything else and never escalates.
-      Changes apply from the next refresh. Acted on means marked Done or Waiting on, here or in Slack.</p>
-    ${suggested.length ? "" : `<p class="sub"><strong>No rule qualifies for Tidy-ups right now.</strong> ${esc(h.rules.filter((r) => r.verdict === "clears itself").length ? "Several clear within two days without you, shown below; that may be the readout working, so they are shown, not suggested." : "")}</p>`}
+    <p class="rc-total"><b>Since ${esc(fmtDay(h.since))}</b> (${esc(plural(h.readouts, "readout", "readouts"))}): ${esc(totalLine)}</p>
+    ${suggested.length ? `<p class="sub"><strong>${esc(plural(suggested.length, "rule is", "rules are"))} noise.</strong> Move ${suggested.length === 1 ? "it" : "them"} to Tidy-ups: still listed under the Tidy-ups filter, below everything else, and never escalating. From the next refresh; bring one back any time.</p>` : `<p class="sub"><strong>No rule is noise right now.</strong></p>`}
+    ${h.decisionsLogged ? "" : `<p class="meta">Hidden for later and put away for good are counted from 2026-12-08, when the log of your decisions began; before then, only what the 8 AM readouts saw.</p>`}
     <p class="triage-error hidden" id="rule-check-error"></p>
     <div class="scroll"><table class="rule-check">
-      <thead><tr><th>Rule</th><th>Verdict</th><th>Last two weeks</th><th></th></tr></thead>
+      <thead><tr><th>Rule</th><th>Verdict</th><th class="num">Raised</th><th class="num" title="Share fixed">Fixed %</th><th class="num">Fixed</th><th class="num">Waiting</th><th class="num" title="Never show again">Put away</th><th class="num">Not a problem</th><th class="num" title="Dismissed for today or snoozed, never decided">Hidden</th><th class="num" title="Gone without you touching it">Cleared alone</th><th class="num" title="Still raised, untouched a working week or more">Untouched</th><th></th></tr></thead>
       <tbody>${[...h.rules, ...missing].map(row).join("")}</tbody>
     </table></div>`;
 }
@@ -345,6 +351,7 @@ document.addEventListener("click", async (event) => {
     if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
     state.quietRules = body.quietRules ?? {};
     renderRuleCheck();
+    renderTabBadgesOnly();
   } catch (err) {
     el.disabled = false;
     const box = $("rule-check-error");
@@ -7907,7 +7914,7 @@ $("import-modal").addEventListener("click", (e) => { if (e.target.id === "import
 const NAV_GROUPS = [
   { id: "team", pages: [["start", "Start here"], ["readout", "What needs you"], ["sprint", "Sprint Management"], ["donehygiene", "Ticket Hygiene"], ["standup", "Team stand-ups"], ["activity", "Activity"], ["people", "1:1"]] },
   { id: "kudos", pages: [["thisweek", "This week's wins"], ["lastweek", "Last week's wins"], ["kudospages", "Kudos pages"], ["starred", "Starred wins"], ["impact", "Overall impact"]] },
-  { id: "cleaning", pages: [["cleaning", "Tidy-ups"]] },
+  { id: "cleaning", pages: [["cleaning", "Tidy-ups"], ["reportcard", "Flag report card"]] },
   // Rocks, its own area (Alex, 2026-12-08: "all rocks should move to a top-level rocks tab
   // with badging in top level nav").
   { id: "rocks", pages: [["rockmoves", "Rock moves"], ["rockrisk", "Rocks at risk"], ["plan", "Quarter"], ["rocks", "Rocks"], ["ecomrocks", "Rock map"]] },
@@ -7959,6 +7966,7 @@ function pageCounts(items) {
     sprint: { n: people, urgent: urgent("sprint") },
     donehygiene: { n: hygiene, urgent: openNoRock > 0 },
     rockrisk: { n: rockRiskFlags().length, urgent: offCourse > 0 },
+    reportcard: { n: reportCardSuggested(), urgent: false },
     rockmoves: rockMovesBadge(),
     thisweek: { n: wins ? 1 : 0, urgent: false },
   };
@@ -9767,6 +9775,7 @@ function showView(name) {
   if (name === "rockmoves" && moves.data) renderRockMoves();
   if (name === "cleaning") renderCleaning();
   if (name === "rockrisk") renderRockRisk();
+  if (name === "reportcard") renderRuleCheck();
   if (name === "metrics") renderMetrics();
   if (name === "livetests") renderLiveTests();
   if (name === "summary") {
