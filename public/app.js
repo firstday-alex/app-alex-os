@@ -7,7 +7,7 @@
 import { groupByPerson, groupLine, YOU, NOBODY } from "./flag-groups.js";
 import { stuckTickets, stuckCount } from "./stuck.js";
 import { otherKindOf } from "./flag-groups.js";
-import { groupSlackTodos, groupOf as slackGroupOf, ownerCounts, nextWorkingDay, nextMonday, daysBetween as isoDaysBetween, rowActions, nudgeWho } from "./slack-todo-groups.js";
+import { groupSlackTodos, groupOf as slackGroupOf, ownerCounts, nextWorkingDay, nextMonday, daysBetween as isoDaysBetween, nudgeWho } from "./slack-todo-groups.js";
 import { weekStartOf as qWeekStartOf, monthName as qMonthName, shortDay as qShortDay } from "./quarter.js";
 import { buildAgenda, agendaText } from "./workshop.js";
 import { kudosWeek, kudosPage, kudosFileName, addImages, taskIdOf, winKeyOf } from "./kudos.js";
@@ -7425,7 +7425,7 @@ function pointsXf(xf) {
       tpLink(oneLine(i.text, 110), i.url),
       "",
       [esc(i.owner ? String(i.owner).split(/\s+/)[0] : "no assignee"), i.due ? `${late ? "was due" : "due"} ${esc(slDate(i.due))}` : "no due date"].join(" · "),
-      `<button type="button" class="sm ghost dw-check" data-sl-complete="${esc(i.key)}" title="Ticks it done in your Slack List. Full detail has the other actions.">Complete</button>`,
+      `<button type="button" class="sm ghost dw-check" data-sl-complete="${esc(i.key)}" title="${i.source === "clickup" ? "Sets it to complete in ClickUp" : "Ticks it done in your Slack List"}. Full detail has the other actions.">Complete</button>`,
     );
   };
   const xfRow = (i, n) => tpRow(n, tpLink(i.from, i.url), oneLine(i.text), esc(i.where));
@@ -8322,6 +8322,8 @@ function slackRow(i) {
     ? [i.from, i.due ? `${Date.parse(i.due) < Date.now() ? "was due" : "due"} ${slackWhen(i.due)}` : ""].filter(Boolean).join(" · ") || "to-do"
     : i.kind === "reminder"
       ? `${i.at ? (Date.parse(i.at) < Date.now() ? `was due ${slackWhen(i.at)}` : `due ${slackWhen(i.at)}`) : "no time set"}${i.recurring ? " · repeats" : ""}`
+      : i.source === "clickup"
+        ? [i.checkIn ? `${i.checkIn < todayIso() ? "check-in was" : "check in"} ${slDate(i.checkIn)}` : "no check-in date", i.due ? `${i.due < todayIso() ? "was due" : "due"} ${slDate(i.due)}` : "", i.owner === state.alexName ? "yours" : i.owner, slackAge(i)].filter(Boolean).join(" · ")
       : i.kind === "list"
         ? [i.list, i.checkIn ? `check in ${slDate(i.checkIn)}` : "", i.due ? `${i.due < todayIso() ? "was due" : "due"} ${slDate(i.due)}` : "no due date", i.source === "clickup" && i.owner === state.alexName ? "yours" : i.owner ?? "no assignee", slackAge(i)].filter(Boolean).join(" · ")
         : `${i.from} · saved ${slackWhen(i.at)}`;
@@ -8330,15 +8332,20 @@ function slackRow(i) {
   // One click to move the date, where a date most needs moving.
   const grp = slackGroupOf(i, { today: todayIso() });
   const cu = i.source === "clickup";
-  const quick = i.kind === "list" && ["overdue", "today", "nodate"].includes(grp)
+  const quickOn = cu ? ["overdue", "checkin", "today", "nodate"].includes(grp) : i.kind === "list" && ["overdue", "today", "nodate"].includes(grp);
+  const quick = quickOn
     ? [["Tomorrow", nextWorkingDay(todayIso())], ["Mon", nextMonday(todayIso())]]
         .filter(([, d], n, all) => n === 0 || d !== all[0][1])
-        .map(([l, d]) => `<button type="button" class="ghost sm sl-quick" data-sl-quick="${esc(d)}" data-sl-key="${k}" title="Set the due date in Slack to ${esc(slDate(d))}">→ ${esc(l)}</button>`)
+        .map(([l, d]) => `<button type="button" class="ghost sm sl-quick" data-sl-quick="${esc(d)}" data-sl-quick-action="${cu ? "checkIn" : "due"}" data-sl-key="${k}" title="${cu ? `Set the check-in date in ClickUp to ${esc(slDate(d))}` : `Set the due date in Slack to ${esc(slDate(d))}`}">→ ${esc(l)}</button>`)
         .join("")
     : "";
   const nudgeBtn = `<button type="button" class="ghost sm" data-sl-open="nudge" data-sl-key="${k}" title="Draft a nudge to copy, or a reminder in your own Slack DM">${grp === "checkin" ? "<b>Nudge</b>" : "Nudge"}</button>`;
   const acts = cu
-    ? (rowActions(i).includes("nudge") ? nudgeBtn : "")
+    ? `${quick}${nudgeBtn}
+       <button type="button" class="ghost sm" data-sl-open="checkIn" data-sl-key="${k}">Check-in</button>
+       <button type="button" class="ghost sm" data-sl-open="due" data-sl-key="${k}">Due date</button>
+       <button type="button" class="ghost sm" data-sl-open="assignee" data-sl-key="${k}" title="Who it is about: sets the initials in the title. Nobody is assigned or notified.">With</button>
+       <button type="button" class="sm" data-sl-complete="${k}" title="Sets it to complete in ClickUp, so it leaves the open list.">Complete</button>`
     : i.kind === "list"
     ? `${quick}<button type="button" class="ghost sm" data-sl-open="nudge" data-sl-key="${k}">${grp === "checkin" ? "<b>Nudge</b>" : "Nudge"}</button>
        <button type="button" class="ghost sm" data-sl-open="due" data-sl-key="${k}">Due date</button>
@@ -8405,13 +8412,13 @@ function slackPanel(i, what) {
   if (what === "due" || what === "checkIn") {
     const cur = what === "due" ? i.due : i.checkIn;
     return `<label>${what === "due" ? "Due date" : "Check-in date"} <input type="date" class="sm" data-sl-date min="${esc(todayIso())}" value="${esc(cur && cur >= todayIso() ? cur : todayIso())}"></label>
-      <button type="button" class="sm" data-sl-set="${what}" data-sl-key="${k}">Set in Slack</button>
+      <button type="button" class="sm" data-sl-set="${what}" data-sl-key="${k}">${i.source === "clickup" ? "Set in ClickUp" : "Set in Slack"}</button>
       <button type="button" class="ghost sm" data-sl-close>Cancel</button>${msg}`;
   }
   if (what === "assignee") {
     const names = [...new Set((state.people ?? []).map((p) => p.name).filter(Boolean))];
     return `<label>${i.source === "clickup" ? "About (initials in the title; nobody is notified)" : "Assignee"} <select class="sm" data-sl-person>${names.map((n) => `<option${n === i.owner ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
-      <button type="button" class="sm" data-sl-set="assignee" data-sl-key="${k}">Set in Slack</button>
+      <button type="button" class="sm" data-sl-set="assignee" data-sl-key="${k}">${i.source === "clickup" ? "Set in ClickUp" : "Set in Slack"}</button>
       <button type="button" class="ghost sm" data-sl-close>Cancel</button>${msg}`;
   }
   // Nudge: a draft to the assignee, to copy, or to land in your own Slack DM at a set time.
@@ -8565,16 +8572,17 @@ document.addEventListener("click", (event) => {
   slackRedraw();
 });
 
-// → Tomorrow / → Mon: set the row's due date in Slack in one click.
+// → Tomorrow / → Mon: one click moves a Slack row's due date, or a ClickUp reminder's check-in.
 document.addEventListener("click", async (event) => {
   const b = event.target.closest("[data-sl-quick]");
   if (!b) return;
   const row = b.closest(".sl-row");
   b.disabled = true;
   try {
-    await slackPost({ edit: { key: b.dataset.slKey, action: "due", value: b.dataset.slQuick } });
+    const action = b.dataset.slQuickAction === "checkIn" ? "checkIn" : "due";
+    await slackPost({ edit: { key: b.dataset.slKey, action, value: b.dataset.slQuick } });
     const item = (slackTodo.data?.lists ?? []).find((i) => i.key === b.dataset.slKey);
-    if (item) item.due = b.dataset.slQuick;
+    if (item) item[action] = b.dataset.slQuick;
     slackRedraw();
   } catch (err) {
     b.disabled = false;

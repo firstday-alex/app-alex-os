@@ -9,6 +9,10 @@
 //   week        due in the next 7 days
 //   later       due after that
 //   nodate      a list row or reminder with no date
+//
+// A ClickUp reminder is dated by its check-in (the Ecom Check-in Date field) first, and its
+// due date only when it has no check-in (Alex, 2026-12-08: "it should be checking the
+// check-in custom field").
 //   saved       saved messages, which carry no date
 //
 // Dates are YYYY-MM-DD strings in Alex's zone, as the Slack List gives them.
@@ -17,9 +21,9 @@ export const SLACK_GROUPS = [
   ["overdue", "Overdue", "Past due: do it, or move the date"],
   ["checkin", "Check in today", "Check-in date reached: ask the owner how it is going"],
   ["today", "Due today", ""],
-  ["week", "This week", "Due in the next 7 days"],
+  ["week", "This week", "In the next 7 days"],
   ["later", "Later", ""],
-  ["nodate", "No due date", "Give each a date in ClickUp, or close it there"],
+  ["nodate", "No date", "Give each a check-in date, or complete it"],
   ["saved", "Saved messages", "Saved for later in Slack"],
 ];
 
@@ -28,12 +32,12 @@ const toMs = (iso) => Date.parse(`${iso}T12:00:00Z`);
 const toIso = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 /**
- * What a to-do row offers on the page (Alex, 2026-12-08, once the Slack List had moved: "all
- * actions should be through nudges on slack OR closing / editing the tickets on clickup"). A
- * ClickUp reminder gets Nudge only; dates, who and closing are done in ClickUp itself.
+ * What a to-do row offers on the page. A ClickUp reminder (Alex, 2026-12-08: "enable me to
+ * update the clickup tickets through quick actions") moves its check-in in one click, and
+ * sets check-in, due date and who, or completes it, each written to ClickUp.
  */
 export function rowActions(item) {
-  if (item.source === "clickup") return ["nudge"];
+  if (item.source === "clickup") return ["quick", "nudge", "checkIn", "due", "assignee", "complete"];
   if (item.kind === "list") return ["quick", "nudge", "due", "checkIn", "assignee", "dismiss", "complete"];
   if (item.kind === "reminder") return ["dismiss", "done"];
   return ["dismiss", "remove"];
@@ -83,6 +87,14 @@ export function groupOf(item, { today, nowMs = Date.now() }) {
     return day === today ? "today" : daysBetween(today, day) <= 7 ? "week" : "later";
   }
   const due = item.due ?? null;
+  if (item.source === "clickup") {
+    if (due && due < today) return "overdue";
+    if (item.checkIn && item.checkIn <= today) return "checkin";
+    const day = item.checkIn ?? due;
+    if (!day) return "nodate";
+    if (day === today) return "today";
+    return daysBetween(today, day) <= 7 ? "week" : "later";
+  }
   if (due && due < today) return "overdue";
   if (item.checkIn && item.checkIn <= today) return "checkin";
   if (!due) return "nodate";
@@ -97,7 +109,7 @@ export function groupOf(item, { today, nowMs = Date.now() }) {
  */
 export function groupSlackTodos(items, { today, nowMs = Date.now(), me = null, who = "all" } = {}) {
   const kept = (items ?? []).filter((i) => who === "all" || (who === "mine" ? isMine(i, me) : !isMine(i, me)));
-  const when = (i) => i.due ?? i.checkIn ?? (i.at ? String(i.at).slice(0, 10) : "9999");
+  const when = (i) => (i.source === "clickup" ? i.checkIn ?? i.due : i.due ?? i.checkIn) ?? (i.at ? String(i.at).slice(0, 10) : "9999");
   return SLACK_GROUPS.map(([id, label, hint]) => ({
     id,
     label,

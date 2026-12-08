@@ -51,12 +51,27 @@ test("one-click dates: tomorrow skips the weekend, Mon is the coming Monday", ()
   assert.equal(daysBetween("2026-11-26", today), 12);
 });
 
-test("ClickUp reminders offer Nudge only; a nudge goes to whoever the initials name, never to Alex", async () => {
+test("ClickUp reminders: quick actions write to ClickUp; a nudge goes to whoever the initials name, never to Alex", async () => {
   const { rowActions, nudgeWho } = await import("../public/slack-todo-groups.js");
-  assert.deepEqual(rowActions({ kind: "list", source: "clickup" }), ["nudge"]);
+  assert.deepEqual(rowActions({ kind: "list", source: "clickup" }), ["quick", "nudge", "checkIn", "due", "assignee", "complete"]);
   assert.ok(rowActions({ kind: "list" }).includes("complete"), "a Slack List row keeps its edits");
   assert.deepEqual(rowActions({ kind: "reminder" }), ["dismiss", "done"]);
   assert.equal(nudgeWho({ owner: "Blake Tucker" }, "Alex Turney"), "Blake Tucker");
   assert.equal(nudgeWho({ owner: "Alex Turney" }, "Alex Turney"), "");
   assert.equal(nudgeWho({ owner: "ZZ (not on the roster)" }, "Alex Turney"), "");
+});
+
+test("a ClickUp reminder is dated by its check-in first, its due date only without one", async () => {
+  const { groupOf, groupSlackTodos } = await import("../public/slack-todo-groups.js");
+  const today = "2026-12-08";
+  const cu = (x) => ({ kind: "list", source: "clickup", ...x });
+  assert.equal(groupOf(cu({ checkIn: "2026-12-14" }), { today }), "week", "a check-in with no due date is not 'no date'");
+  assert.equal(groupOf(cu({ checkIn: "2026-12-08" }), { today }), "checkin");
+  assert.equal(groupOf(cu({ checkIn: "2026-12-01" }), { today }), "checkin");
+  assert.equal(groupOf(cu({ checkIn: "2027-01-20", due: "2026-12-10" }), { today }), "later", "the check-in decides, not the due date");
+  assert.equal(groupOf(cu({ due: "2026-12-01", checkIn: "2026-12-20" }), { today }), "overdue", "past due still shows as overdue");
+  assert.equal(groupOf(cu({ due: "2026-12-08" }), { today }), "today");
+  assert.equal(groupOf(cu({}), { today }), "nodate");
+  const week = groupSlackTodos([cu({ key: "a", checkIn: "2026-12-12", due: "2026-12-09" }), cu({ key: "b", checkIn: "2026-12-10" })], { today })[0];
+  assert.deepEqual(week.items.map((i) => i.key), ["b", "a"], "sorted by check-in");
 });
