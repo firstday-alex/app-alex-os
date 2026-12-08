@@ -527,7 +527,8 @@ function queueRow(flag, { also = 0, who = null } = {}) {
       <span class="q-meta">${esc(meta)}</span>
       ${link ? `<span class="q-link"><a class="ql" href="${esc(link.href)}"${link.external ? ' target="_blank" rel="noreferrer"' : ""}>${esc(link.label)}${link.external ? " ↗" : ""}</a></span>` : ""}
       <span class="q-acts">
-        ${t ? "" : `<button type="button" class="sm q-fixed" data-triage="done" title="Done. Comes back if it is still true in two days.">I fixed it</button>`}
+        ${inlineRockFix(flag)}
+        ${t ? "" : `<button type="button" class="${ROCK_FIX_RULES.has(flag.rule) ? "ghost " : ""}sm q-fixed" data-triage="done" title="Done. Comes back if it is still true in two days.">I fixed it</button>`}
         ${comments ? `<button type="button" class="ghost sm" data-q-comment aria-expanded="false" title="The latest ClickUp comment on ${ticketsOfFlag(flag).length > 1 ? "each ticket" : "the ticket"}">Latest comment</button>` : ""}
         ${t
           ? `<button type="button" class="ghost sm" data-triage="clear">Bring back</button>`
@@ -1547,6 +1548,25 @@ function rockPicker(flag) {
         .join("")}
       <div class="rock-fix-acts"><button type="button" class="sm" data-rock-set>Set ROCK</button><span class="rock-fix-msg meta"></span></div>
     </div>`;
+}
+
+/* The same pick on the compact row, so a ROCK is set without opening the card (Alex,
+   2026-12-08: "allow me to set rock directly here ... there is no set rock dropdown"). One
+   ticket gets the dropdown in place; a card about several opens to the full picker. When
+   nothing can be picked, the row says why instead of showing an empty control. */
+function inlineRockFix(flag) {
+  if (!ROCK_FIX_RULES.has(flag.rule) || triageOf(flag)) return "";
+  const tickets = ticketsWithoutRock(flag);
+  const rocks = rockChoices();
+  if (!rocks.length) return `<span class="meta q-rockfix-why">No live rock has a ClickUp ROCK option yet: link one on Rocks.</span>`;
+  if (!tickets.length) return "";
+  if (tickets.length > 1) return `<button type="button" class="sm" data-q-open="${esc(flag.id)}">Set ROCK on ${esc(tickets.length)} tickets…</button>`;
+  const t = tickets[0];
+  return `<span class="q-rockfix" data-rock-fix="${esc(keyOf(flag))}">
+      <select class="sm" data-rock-pick="${esc(t.id)}" aria-label="ROCK for ${esc(t.name)}"><option value="">Choose a ROCK…</option>${rocks.map((r) => `<option value="${esc(r.id)}">${esc(r.title)}</option>`).join("")}</select>
+      <button type="button" class="sm" data-rock-set>Set ROCK</button>
+      <span class="rock-fix-msg meta"></span>
+    </span>`;
 }
 
 document.addEventListener("click", async (event) => {
@@ -8941,7 +8961,7 @@ $("focus")?.addEventListener("submit", (event) => {
 const pageOpen = new Set();
 function flagRows(flags) {
   return `<div class="q-list">${flags
-    .map((f) => (pageOpen.has(f.id) ? `<div class="q-opened">${flagCard(f)}<button type="button" class="link-btn" data-page-open="${esc(f.id)}">Close</button></div>` : queueRow(f).replace(`data-q-open="${esc(f.id)}"`, `data-page-open="${esc(f.id)}"`)))
+    .map((f) => (pageOpen.has(f.id) ? `<div class="q-opened">${flagCard(f)}<button type="button" class="link-btn" data-page-open="${esc(f.id)}">Close</button></div>` : queueRow(f).replaceAll(`data-q-open="${esc(f.id)}"`, `data-page-open="${esc(f.id)}"`)))
     .join("")}</div>`;
 }
 document.addEventListener("click", (event) => {

@@ -2002,3 +2002,8 @@ main { padding-bottom: 88px; }
 @media (max-width: 760px) {
   .flag.q-row.q-stuck:not(.sched-item) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "nums" "body" "acts" "note"; }
 }
+
+/* Set ROCK on a compact row (Tidy-ups and Your queue) */
+.q-rockfix { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.q-rockfix select { max-width: 220px; }
+.q-rockfix .rock-fix-msg:empty { display: none; }
