@@ -28,6 +28,7 @@ import { QuarterPlanStore } from "./store/quarter-plan.js";
 import { quarterOfKey } from "../public/quarter.js";
 import { ruleHealth, applyQuietRules, RULE_HEALTH_DEFAULTS } from "./delta/rule-health.js";
 import { readDecisions } from "./store/flag-decisions.js";
+import { updateScorecards } from "./delta/sprint-scorecard.js";
 import { sortFlags } from "./delta/flags.js";
 import { buildReport } from "./render/report.js";
 import { sendReadout } from "./send/slack.js";
@@ -349,6 +350,21 @@ export async function runPipeline(opts = {}) {
     detail.ruleHealth = ruleHealth({ history, today: flags, dateKey, quiet: quietRules, decisions });
   } catch (err) {
     logger.warn("rule_health.unavailable", { err });
+  }
+
+  /* --------------------------- sprint scorecard ---------------------------
+     Committed vs done, added, dropped, carried and on a rock, per weekly sprint, from the
+     official readouts (src/delta/sprint-scorecard.js). A failure costs the card only. */
+  try {
+    detail.sprintScorecard = await updateScorecards({
+      store,
+      config,
+      dateKey,
+      todayTasks: detail.clickup?.tasks ?? [],
+      prefix: config.system.storage?.reportPrefix ?? "reports",
+    });
+  } catch (err) {
+    logger.warn("sprint_scorecard.unavailable", { err });
   }
 
   /* ------------------------------- the week -------------------------------

@@ -2031,3 +2031,15 @@ main { padding-bottom: 88px; }
 .rule-check .rc-warn { color: var(--amber, #a66a00); font-weight: 600; }
 .rule-check .rc-fix { display: inline-block; max-width: 22em; }
 .rc-total { margin: 4px 0 10px; }
+
+/* Sprint scorecard */
+.sc-retro { margin-bottom: 16px; }
+.sc-lines { margin: 8px 0 12px; padding-left: 18px; }
+.sc-lines li { margin: 4px 0; }
+.sc-lines .sc-good::marker { color: var(--green, #2f6b3f); }
+.sc-lines .sc-warn::marker { color: var(--amber, #a66a00); }
+.sc-lines .sc-bad { font-weight: 600; }
+.sc-lines .sc-bad::marker { color: var(--red, #a33); }
+.sc-trend td.num, .sc-trend th.num, .sc-people td.num, .sc-people th.num { text-align: right; white-space: nowrap; }
+.sc-trend tr.sc-on td { background: rgba(47, 107, 63, 0.08); }
+.sc-list { margin: 6px 0; }

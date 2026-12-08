@@ -7,6 +7,7 @@
 import { groupByPerson, groupLine, YOU, NOBODY } from "./flag-groups.js";
 import { stuckTickets, stuckCount } from "./stuck.js";
 import { otherKindOf, rockPageKind, ROCK_SETUP_RULES } from "./flag-groups.js";
+import { retroLines, retroText, pct as scPct } from "./scorecard.js";
 import { groupSlackTodos, groupOf as slackGroupOf, ownerCounts, nextWorkingDay, nextMonday, daysBetween as isoDaysBetween, nudgeWho } from "./slack-todo-groups.js";
 import { weekStartOf as qWeekStartOf, monthName as qMonthName, shortDay as qShortDay } from "./quarter.js";
 import { buildAgenda, agendaText } from "./workshop.js";
@@ -7912,7 +7913,7 @@ $("import-modal").addEventListener("click", (e) => { if (e.target.id === "import
 //                                                   daily wins, in progress and XF asks as talking points)
 // Setup is only in the menu, and names itself in the top bar when open.
 const NAV_GROUPS = [
-  { id: "team", pages: [["start", "Start here"], ["readout", "What needs you"], ["sprint", "Sprint Management"], ["donehygiene", "Ticket Hygiene"], ["standup", "Team stand-ups"], ["activity", "Activity"], ["people", "1:1"]] },
+  { id: "team", pages: [["start", "Start here"], ["readout", "What needs you"], ["sprint", "Sprint Management"], ["scorecard", "Sprint scorecard"], ["donehygiene", "Ticket Hygiene"], ["standup", "Team stand-ups"], ["activity", "Activity"], ["people", "1:1"]] },
   { id: "kudos", pages: [["thisweek", "This week's wins"], ["lastweek", "Last week's wins"], ["kudospages", "Kudos pages"], ["starred", "Starred wins"], ["impact", "Overall impact"]] },
   { id: "cleaning", pages: [["cleaning", "Tidy-ups"], ["reportcard", "Flag report card"]] },
   // Rocks, its own area (Alex, 2026-12-08: "all rocks should move to a top-level rocks tab
@@ -9262,6 +9263,70 @@ function renderCleaning() {
   root.innerHTML = toDone + (list.length ? `<p class="meta">${esc(plural(list.length, "tidy-up", "tidy-ups"))} open on open tickets.</p>${flagRows(list)}` : `<p class="sub mv-clear">✓ Nothing to tidy on open tickets. They have their fields filled in.</p>`);
 }
 
+/* Team › Sprint scorecard (Alex, 2026-12-08: "lets do number 2"): each weekly sprint's
+   committed vs done, added, dropped, carried and on a rock, trended, with a retro that
+   writes itself. Built by the pipeline (src/delta/sprint-scorecard.js). */
+const scorecardUi = { week: null, copied: false };
+function renderScorecard() {
+  const root = $("scorecard");
+  if (!root || $("view-scorecard")?.classList.contains("hidden")) return;
+  if (!state.report) return void (root.innerHTML = `<p class="sub">Loading the readout…</p>`);
+  const weeks = state.report.detail?.sprintScorecard ?? [];
+  if (!weeks.length) return void (root.innerHTML = `<p class="sub">The scorecard appears after the next refresh: it is built from the stored 8 AM readouts.</p>`);
+  const finished = weeks.filter((w) => !w.partial);
+  const pick = weeks.find((w) => w.week === scorecardUi.week) ?? finished.at(-1) ?? weeks.at(-1);
+  const prev = weeks[weeks.indexOf(pick) - 1] ?? null;
+  const label = (w) => `${fmtDay(w.week)}${w.partial ? " (so far)" : ""}`;
+  const p = (n, of) => (of ? `${scPct(n, of)}%` : "–");
+  const rows = [...weeks].reverse().map((w) => `<tr${w === pick ? ' class="sc-on"' : ""}>
+      <td><button type="button" class="link-btn" data-sc-week="${esc(w.week)}">${esc(label(w))}</button></td>
+      <td class="num"><b>${esc(p(w.committedDone, w.committed))}</b> <span class="meta">${esc(w.committedDone)}/${esc(w.committed)}</span></td>
+      <td class="num">${esc(w.added)}</td>
+      <td class="num">${esc(w.done)}</td>
+      <td class="num">${w.carried == null ? `<span class="meta" title="Known at next Monday's readout">${esc(w.notDone)} open</span>` : esc(w.carried)}</td>
+      <td class="num">${esc(w.dropped)}</td>
+      <td class="num">${esc(p(w.onRock, w.total))}</td>
+    </tr>`).join("");
+  const lines = retroLines(pick, prev);
+  const people = (pick.people ?? []).map((x) => `<tr><td>${esc(x.name)}</td><td class="num">${esc(x.committed)}</td><td class="num">${esc(x.committedDone)}${x.committed ? ` <span class="meta">${esc(p(x.committedDone, x.committed))}</span>` : ""}</td><td class="num">${esc(x.added)}</td><td class="num">${esc(x.done)}</td><td class="num">${esc(x.notDone)}</td><td class="num">${esc(x.dropped)}</td></tr>`).join("");
+  const list = (title, items, extra = () => "") => items?.length
+    ? `<details class="sc-list"><summary>${esc(title)} <span class="mt-n">${esc(items.length)}</span></summary><ul class="plain">${items.map((t) => `<li>${t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noreferrer">${esc(t.name)}</a>` : esc(t.name)} <span class="meta">${esc([(t.who ?? []).join(", ") || "nobody assigned", t.status, extra(t)].filter(Boolean).join(" · "))}</span></li>`).join("")}</ul></details>`
+    : "";
+  root.innerHTML = `
+    <div class="glass sc-retro">
+      <header class="mv-header"><h2>Retro: week of ${esc(label(pick))}</h2>
+        <button type="button" class="ghost sm" data-sc-copy>${scorecardUi.copied ? "Copied" : "Copy the retro"}</button></header>
+      <p class="meta">${esc(plural(pick.readouts, "readout", "readouts"))}, ${esc(fmtDay(pick.from))} to ${esc(fmtDay(pick.to))}. Planned means on the sprint at the week's first readout; parked tickets are left out.</p>
+      <ul class="sc-lines">${lines.map((l) => `<li class="sc-${esc(l.tone || "plain")}">${esc(l.text)}</li>`).join("")}</ul>
+      ${people ? `<div class="scroll"><table class="sc-people"><thead><tr><th>Person</th><th class="num">Planned</th><th class="num">Planned done</th><th class="num">Added</th><th class="num">Done</th><th class="num">Not done</th><th class="num">Dropped</th></tr></thead><tbody>${people}</tbody></table></div>` : ""}
+      ${list(pick.carried == null ? "Still open" : "Not done", pick.lists?.notDone, (t) => (t.carried ? "carried over" : ""))}
+      ${list("Added after Monday", pick.lists?.added, (t) => (t.done ? "done" : ""))}
+      ${list("Left the sprint", pick.lists?.dropped)}
+    </div>
+    <h3>Sprint over sprint</h3>
+    <div class="scroll"><table class="sc-trend">
+      <thead><tr><th>Week of</th><th class="num" title="Planned tickets done">Planned done</th><th class="num">Added mid-sprint</th><th class="num">Done</th><th class="num">Carried over</th><th class="num">Left the sprint</th><th class="num">On a rock</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>`;
+}
+document.addEventListener("click", (event) => {
+  const w = event.target.closest("[data-sc-week]");
+  if (w) {
+    scorecardUi.week = w.dataset.scWeek;
+    return renderScorecard();
+  }
+  if (!event.target.closest("[data-sc-copy]")) return;
+  const weeks = state.report?.detail?.sprintScorecard ?? [];
+  const pick = weeks.find((x) => x.week === scorecardUi.week) ?? weeks.filter((x) => !x.partial).at(-1) ?? weeks.at(-1);
+  if (!pick) return;
+  const prev = weeks[weeks.indexOf(pick) - 1] ?? null;
+  navigator.clipboard?.writeText(retroText(pick, prev, { weekLabel: fmtDay(pick.week) })).then(() => {
+    scorecardUi.copied = true;
+    renderScorecard();
+    setTimeout(() => { scorecardUi.copied = false; renderScorecard(); }, 2000);
+  });
+});
+
 /* Rocks › Rocks at risk (Alex, 2026-12-08): rocks in trouble, ranked, then the rock and
    tactic setup to tidy, folded. Moved here from What needs you, same rows and actions. */
 const rockPageOpen = (f, kind) => viewOf(f) === "open" && !isContextFlag(f) && rockPageKind(f) === kind;
@@ -9776,6 +9841,7 @@ function showView(name) {
   if (name === "cleaning") renderCleaning();
   if (name === "rockrisk") renderRockRisk();
   if (name === "reportcard") renderRuleCheck();
+  if (name === "scorecard") renderScorecard();
   if (name === "metrics") renderMetrics();
   if (name === "livetests") renderLiveTests();
   if (name === "summary") {
