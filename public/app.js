@@ -942,8 +942,11 @@ function renderTopThree(flags) {
         const waiting = flags.filter((x) => covered.has(x.id) && UNBLOCK_RULES.has(x.rule) && viewOf(x) === "open").length;
         const rocks = flags.filter((x) => covered.has(x.id) && !UNBLOCK_RULES.has(x.rule) && viewOf(x) === "open").length;
         // One short line (Alex, 2026-11-22: "condense the line ... wrapping to two lines").
-        const bits = [waiting ? `${waiting} waiting on you` : "", rocks ? plural(rocks, "rock decision", "rock decisions") : ""].filter(Boolean);
-        return bits.length ? `<button type="button" class="q-moved" data-q-focus title="In Your own work on Start here">${esc(bits.join(" · "))} → Start here</button>` : "";
+        // Waiting on you is in Your own work on Start here; rock decisions are on Rocks › Rock moves.
+        return [
+          waiting ? `<button type="button" class="q-moved" data-q-focus title="In Your own work on Start here">${esc(`${waiting} waiting on you`)} → Start here</button>` : "",
+          rocks ? `<button type="button" class="q-moved" data-q-rockmoves title="On Rocks › Rock moves">${esc(plural(rocks, "rock decision", "rock decisions"))} → Rock moves</button>` : "",
+        ].join("");
       })() : "";
 
   // Filters. People and areas come from the whole pile, so a choice never hides itself.
@@ -1213,6 +1216,10 @@ $("start-here").addEventListener("click", async (event) => {
 });
 
 $("start-here").addEventListener("click", (event) => {
+  if (event.target.closest("[data-q-rockmoves]")) {
+    location.hash = "rockmoves";
+    return;
+  }
   if (event.target.closest("[data-q-focus]")) {
     location.hash = "start";
     return setTimeout(() => $("focus")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
@@ -3833,7 +3840,7 @@ function startItems() {
   if (p1.length) add({ score: 75, group: "team", tone: "bad", text: `${plural(p1.length, "P1 item", "P1 items")} open`, detail: p1.slice(0, 2).map((f) => f.message).join(" · "), go: { view: "readout" } });
 
   const offCourse = by((f) => f.rule === "leadership.rock_off_course");
-  if (offCourse.length) add({ score: 70, group: "planning", tone: "bad", text: `${plural(offCourse.length, "rock", "rocks")} off course`, detail: offCourse.map((f) => f.subject?.label).filter(Boolean).join(" · "), go: { view: "plan" } });
+  if (offCourse.length) add({ score: 70, group: "rocks", tone: "bad", text: `${plural(offCourse.length, "rock", "rocks")} off course`, detail: offCourse.map((f) => f.subject?.label).filter(Boolean).join(" · "), go: { view: "plan" } });
 
   // The day's own job.
   const weekday = now.getDay();
@@ -3955,11 +3962,32 @@ function renderTabBadges(items) {
   }
   const counts = {};
   for (const x of items) if (x.tone) counts[x.group] = (counts[x.group] ?? 0) + 1;
+  lastStartCounts = counts;
+  drawTopBadges();
+}
+let lastStartCounts = {};
+/** The top tabs' badges. Rocks adds up its pages (rocks off course, rock moves to make). */
+function drawTopBadges() {
   for (const tab of document.querySelectorAll("#tabs .tab[data-group]")) {
     tab.querySelector(".tab-badge")?.remove();
-    const n = counts[tab.dataset.group];
-    if (n) tab.insertAdjacentHTML("beforeend", `<span class="tab-badge" title="${esc(plural(n, "thing", "things"))} to act on in Start here">${esc(n)}</span>`);
+    const g = tab.dataset.group;
+    const pages = NAV_GROUPS.find((x) => x.id === g)?.pages ?? [];
+    const byPage = PAGE_BADGED_GROUPS.has(g) ? pages.map(([v]) => pageBadges[v]).filter((b) => b?.n) : [];
+    const n = PAGE_BADGED_GROUPS.has(g) ? byPage.reduce((t, b) => t + b.n, 0) : lastStartCounts[g];
+    const urgent = PAGE_BADGED_GROUPS.has(g) ? byPage.some((b) => b.urgent) : true;
+    if (n) tab.insertAdjacentHTML("beforeend", `<span class="tab-badge${urgent ? "" : " quiet"}" title="${esc(plural(n, "thing", "things"))} to act on${PAGE_BADGED_GROUPS.has(g) ? "" : " in Start here"}">${esc(n)}</span>`);
   }
+}
+/** After the rock moves load or change: their page badge and the Rocks tab, without
+ * redrawing Start here. */
+function renderTabBadgesOnly() {
+  if (!state.report) return;
+  pageBadges.rockmoves = rockMovesBadge();
+  for (const b of document.querySelectorAll("#subtabs .subtab[data-view]")) {
+    b.querySelector(".tab-badge")?.remove();
+    b.insertAdjacentHTML("beforeend", subtabBadge(b.dataset.view));
+  }
+  drawTopBadges();
 }
 
 document.addEventListener("click", (event) => {
@@ -7880,7 +7908,10 @@ const NAV_GROUPS = [
   { id: "team", pages: [["start", "Start here"], ["readout", "What needs you"], ["sprint", "Sprint Management"], ["donehygiene", "Ticket Hygiene"], ["standup", "Team stand-ups"], ["activity", "Activity"], ["people", "1:1"]] },
   { id: "kudos", pages: [["thisweek", "This week's wins"], ["lastweek", "Last week's wins"], ["kudospages", "Kudos pages"], ["starred", "Starred wins"], ["impact", "Overall impact"]] },
   { id: "cleaning", pages: [["cleaning", "Tidy-ups"]] },
-  { id: "planning", pages: [["backlog", "Backlog"], ["landingpages", "Landing pages"], ["workshop", "Workshop"], ["rocks", "Rocks"], ["ecomrocks", "Rock map"], ["plan", "Quarter"], ["ideation", "Ideation"]] },
+  // Rocks, its own area (Alex, 2026-12-08: "all rocks should move to a top-level rocks tab
+  // with badging in top level nav").
+  { id: "rocks", pages: [["rockmoves", "Rock moves"], ["plan", "Quarter"], ["rocks", "Rocks"], ["ecomrocks", "Rock map"]] },
+  { id: "planning", pages: [["backlog", "Backlog"], ["landingpages", "Landing pages"], ["workshop", "Workshop"], ["ideation", "Ideation"]] },
   { id: "metrics", pages: [["livetests", "Live tests"], ["metrics", "Store metrics"]] },
   { id: "post", pages: [["mystandup", "1. My stand-up"], ["upsu", "2. Team update"], ["summary", "3. Daily summary"], ["speech", "4. Speak"]] },
 ];
@@ -7890,6 +7921,8 @@ const groupOf = (view) => NAV_GROUPS.find((g) => g.pages.some(([v]) => v === vie
 // The page last open in each area, so going back to an area lands where you were.
 const lastInGroup = {};
 const VIEW_TITLES = { setup: "Setup", ecomrocks: "Ecom Rocks" };
+// Groups whose top tab badge adds up their pages' badges, not Start here's items.
+const PAGE_BADGED_GROUPS = new Set(["rocks"]);
 
 function renderSubtabs(name) {
   const group = groupOf(name);
@@ -7926,6 +7959,7 @@ function pageCounts(items) {
     sprint: { n: people, urgent: urgent("sprint") },
     donehygiene: { n: hygiene, urgent: openNoRock > 0 },
     plan: { n: offCourse, urgent: offCourse > 0 },
+    rockmoves: rockMovesBadge(),
     thisweek: { n: wins ? 1 : 0, urgent: false },
   };
 }
@@ -8896,7 +8930,43 @@ function weekDays(d) {
 }
 
 function renderMoves() {
+  renderOwnWork();
+  renderRockMoves();
+}
+
+/* Your own work, on Start here: reviews waiting on you, to-dos and your tickets. Rock moves
+   moved to their own page under Rocks (Alex, 2026-12-08: "all rocks should move to a top-level
+   rocks tab ... move it out of start here"). */
+function renderOwnWork() {
   const host = $("focus");
+  if (!host) return;
+  const reviews = myReviewTickets();
+  const mySlack = (slackTodo.data?.todos ?? []).length + (slackTodo.data?.reminders ?? []).length + (slackTodo.data?.saved ?? []).length + (slackTodo.data?.lists ?? []).length;
+  const mineOpen = myOpenTickets();
+  const count = mineOpen.moving.length + mineOpen.todo.length + mySlack + reviews.length;
+  const rockN = rockMovesBadge().n;
+  host.innerHTML = `
+    <div class="glass mv-glass">
+      <header class="mv-header"><h2>Your own work</h2></header>
+      <p class="mv-sub">${esc(count ? plural(count, "thing", "things") : "Reviews, to-dos and your tickets")}${rockN ? ` · <a href="#rockmoves">${esc(plural(rockN, "rock move", "rock moves"))} on Rocks →</a>` : ""}</p>
+      ${reviews.length ? `<div class="mv-sec"><span>Waiting on your review <span class="mt-n">${reviews.length}</span></span><span class="meta">Your QA, VQA or review tickets someone is waiting on: clear these first</span></div><div class="mt-list">${reviews.map(myTicketRow).join("")}</div>` : ""}
+      ${slackSection(["todos", "reminders", "lists", "saved"], "To-dos", "Your ClickUp reminders, Slack reminders and saved messages")}${myTicketsHtml()}
+    </div>`;
+}
+
+/** The Rock moves page's badge: moves picked and not done, or, with none picked, the few
+ * suggested (at most 3), so the tab says when there is a rock move to make today. */
+function rockMovesBadge() {
+  const d = moves.data;
+  if (!d) return { n: 0, urgent: false };
+  const open = d.picks.filter((p) => !p.doneAt).length;
+  const suggested = d.picks.length ? 0 : Math.min(3, d.suggestions.filter((m) => m.source !== "ticket").length);
+  return { n: open + suggested, urgent: false };
+}
+
+/* Rocks › Rock moves: the few things that move a rock today, picked and ticked off. */
+function renderRockMoves() {
+  const host = $("rockmoves");
   if (!host) return;
   const d = moves.data;
   if (!d) {
@@ -8906,16 +8976,6 @@ function renderMoves() {
   const open = d.picks.filter((p) => !p.doneAt).sort((a, b) => Boolean(b.startedAt) - Boolean(a.startedAt));
   const done = d.picks.filter((p) => p.doneAt);
   const room = open.length < 3;
-  const unblock = unblockFlags();
-  const reviews = myReviewTickets();
-  // Unblocking others comes first; with nobody waiting, the rock work is shown.
-  const mySlack = (slackTodo.data?.todos ?? []).length + (slackTodo.data?.reminders ?? []).length + (slackTodo.data?.saved ?? []).length + (slackTodo.data?.lists ?? []).length;
-  // One view now: Unblock others is Next steps › Reply and Tidy-ups is Cleaning › Tidy-ups.
-  const tab = "rock";
-  const tidy = tidyFlags();
-  const waitingN = unblock.length + reviews.length;
-  const mineOpen = myOpenTickets();
-  const rockCount = mineOpen.moving.length + mineOpen.todo.length + open.length + mySlack;
   const sugPool = d.suggestions.filter((m) => m.source !== "ticket");
   const sugs = room ? sugPool.slice(0, moves.more ? 6 : d.picks.length ? 2 : 3) : [];
   const hidden = sugPool.length - sugs.length;
@@ -8940,13 +9000,11 @@ function renderMoves() {
   host.innerHTML = `
     <div class="glass mv-glass">
       <header class="mv-header">
-        <h2>Your own work</h2>
-        ${tab === "rock" && d.picks.length ? `<div class="mv-meter" title="${esc(done.length)} of ${esc(d.picks.length)} rock moves done" aria-label="${esc(done.length)} of ${esc(d.picks.length)} done">${meter}</div>` : ""}
+        <h2>Today's rock moves</h2>
+        ${d.picks.length ? `<div class="mv-meter" title="${esc(done.length)} of ${esc(d.picks.length)} rock moves done" aria-label="${esc(done.length)} of ${esc(d.picks.length)} done">${meter}</div>` : ""}
       </header>
-      <p class="mv-sub">${esc([rockCount ? plural(rockCount, "thing", "things") : "", d.picks.length ? `${done.length}/${d.picks.length} rock moves done` : ""].filter(Boolean).join(" · ") || "Slack to-dos, your tickets and rock moves")}</p>
+      <p class="mv-sub">${esc(d.picks.length ? `${done.length}/${d.picks.length} rock moves done` : "Decisions and plan items that move a rock: pick up to three")}</p>
       ${moves.error ? `<p class="triage-error">${esc(moves.error)}</p>` : ""}
-      ${reviews.length ? `<div class="mv-sec"><span>Waiting on your review <span class="mt-n">${reviews.length}</span></span><span class="meta">Your QA, VQA or review tickets someone is waiting on: clear these first</span></div><div class="mt-list">${reviews.map(myTicketRow).join("")}</div>` : ""}
-      ${tab === "tidy" ? tidyList(tidy) : tab === "unblock" ? unblockList(unblock, reviews) : `${slackSection(["todos", "reminders", "lists", "saved"], "To-dos", "Your ClickUp reminders, Slack reminders and saved messages")}${myTicketsHtml()}${myTicketsHtml() ? `<div class="mv-sec"><span>Rock moves</span><span class="meta">Decisions and plan items that move a rock</span></div>` : ""}
       ${open.length ? `<div class="mv-list">${open.map(moveCard).join("")}</div>` : ""}
       ${done.length ? `<div class="mv-list mv-done-list">${done.map(moveCard).join("")}</div>` : ""}
       ${sugs.length ? `${d.picks.length || hidden > 0 || moves.more ? `<div class="mv-sec"><span>${d.picks.length ? "More that would move a rock" : ""}</span>${hidden > 0 || moves.more ? `<button type="button" class="link-btn" data-mv="more">${moves.more ? "Fewer" : `${hidden} more`}</button>` : ""}</div>` : ""}
@@ -8963,9 +9021,10 @@ function renderMoves() {
         <span class="mv-k">This week</span>
         <span class="mv-days">${days}</span>
         ${breakdown}
-      </footer>`}
+      </footer>
     </div>`;
   tickMoves();
+  if (typeof renderTabBadgesOnly === "function") renderTabBadgesOnly();
 }
 
 /** Who is blocked: the person who asked, or whoever is doing the ticket. */
@@ -9082,7 +9141,7 @@ function unblockList(list, reviews = []) {
     ${reviews.length ? `<div class="mv-sec"><span>Your QA <span class="mt-n">${reviews.length}</span></span><span class="meta">Tickets waiting on your QA, VQA or review</span></div><div class="mt-list">${reviews.map(myTicketRow).join("")}</div>` : ""}`;
 }
 
-$("focus")?.addEventListener("click", (event) => {
+function onMovesClick(event) {
   const t = event.target.closest("[data-mv-tab]");
   if (t) { moves.tab = t.dataset.mvTab; return renderMoves(); }
   const dg = event.target.closest("[data-mv-delegate]");
@@ -9111,7 +9170,7 @@ $("focus")?.addEventListener("click", (event) => {
   const id = b.dataset.mvId;
   const act = b.dataset.mv;
   if (act === "more") { moves.more = !moves.more; return renderMoves(); }
-  if (act === "add") { moves.adding = true; renderMoves(); return $("focus").querySelector("[data-mv-form] input")?.focus(); }
+  if (act === "add") { moves.adding = true; renderMoves(); return $("rockmoves")?.querySelector("[data-mv-form] input")?.focus(); }
   if (act === "cancel") { moves.adding = false; return renderMoves(); }
   if (act === "pick") return movesChange({ pick: { id } });
   if (act === "start-new") return movesChange({ pick: { id }, start: true });
@@ -9134,17 +9193,17 @@ $("focus")?.addEventListener("click", (event) => {
   if (act === "done") { moves.just = id; setFocusTimer(id, null); return movesChange({ done: id }); }
   if (act === "undo") return movesChange({ undo: id });
   if (act === "remove") return movesChange({ remove: id });
-});
+}
 
-$("focus")?.addEventListener("change", (event) => {
+function onMovesChange(event) {
   const id = event.target.dataset?.delegateTo;
   if (!id) return;
   const task = state.flagCtx?.tasks.get(String(id));
   const box = event.target.closest(".delegate-panel")?.querySelector("#tp-text");
   if (task && box) box.value = delegateText(task, event.target.value);
-});
+}
 
-$("focus")?.addEventListener("submit", (event) => {
+function onMovesSubmit(event) {
   const form = event.target.closest("[data-mv-form]");
   if (!form) return;
   event.preventDefault();
@@ -9153,7 +9212,13 @@ $("focus")?.addEventListener("submit", (event) => {
   if (!text || !rockId) return;
   moves.adding = false;
   movesChange({ pick: { text, rockId }, start: !(event.submitter && "later" in event.submitter.dataset) });
-});
+}
+// Your own work (Start here) and Rock moves (Rocks) share these handlers.
+for (const id of ["focus", "rockmoves"]) {
+  $(id)?.addEventListener("click", onMovesClick);
+  $(id)?.addEventListener("change", onMovesChange);
+  $(id)?.addEventListener("submit", onMovesSubmit);
+}
 
 // Pages that were folded into others: an old link or bookmark lands on the one that replaced it.
 /* ------------------------- Cleaning, Metrics, Daily summary -------------------------
@@ -9677,7 +9742,8 @@ function showView(name) {
   if ((name === "rocks" || name === "backlog") && !state.rocks) loadRocks();
   if (name === "setup" && !state.settings) loadSettings();
   if (name === "plan") loadPlan();
-  if (name === "start") loadMoves();
+  if (name === "start" || name === "rockmoves") loadMoves();
+  if (name === "rockmoves" && moves.data) renderRockMoves();
   if (name === "cleaning") renderCleaning();
   if (name === "metrics") renderMetrics();
   if (name === "livetests") renderLiveTests();

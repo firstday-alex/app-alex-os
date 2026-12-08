@@ -29,6 +29,7 @@
          underneath, built in app.js from NAV_GROUPS. -->
     <nav id="tabs" role="tablist" aria-label="Areas">
       <button class="tab" role="tab" data-group="team" title="Keep the work moving">Team</button>
+      <button class="tab" role="tab" data-group="rocks" title="Rock moves, the quarter, every rock and the rock map">Rocks</button>
       <button class="tab" role="tab" data-group="kudos" title="Celebrate the team's best work">Kudos</button>
       <button class="tab" role="tab" data-group="cleaning" title="Housekeeping so nothing is forgotten">Cleaning</button>
       <button class="tab" role="tab" data-group="planning" title="Sprint planning, rocks and tactics">Planning</button>
@@ -121,9 +122,17 @@
       <h2>Start here</h2>
       <p class="sub">The few things across the whole app that need you now, most important first. Each one opens the page where you deal with it.</p>
       <div id="start-page"></div>
-      <!-- Your own work: Slack to-dos, your tickets, reviews waiting on you and rock moves.
+      <!-- Your own work: to-dos, your tickets and reviews waiting on you (rock moves are on Rocks).
            It was Today's moves on What needs you until 2026-11-22 (Alex: "do it", step 3). -->
       <section class="start-here focus" id="focus"></section>
+    </section>
+
+    <!-- ------------------------------- rock moves -------------------------------- -->
+    <!-- Rocks › Rock moves: moved off the bottom of Start here (Alex, 2026-12-08). -->
+    <section class="view hidden" id="view-rockmoves">
+      <h2>Rock moves</h2>
+      <p class="sub">The few things that move a rock today: pick up to three, start them, tick them off.</p>
+      <section class="start-here focus" id="rockmoves"></section>
     </section>
 
     <!-- ---------------------------------- readout --------------------------------- -->

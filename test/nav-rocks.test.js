@@ -1,0 +1,32 @@
+// The top nav (Alex, 2026-12-08: "all rocks should move to a top-level rocks tab with badging
+// in top level nav ... move it out of start here"). Read from the page's own files: every area
+// in NAV_GROUPS has its top tab, every page has its view, and the rock pages live under Rocks.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+const groupsSrc = app.slice(app.indexOf("const NAV_GROUPS = ["), app.indexOf("];", app.indexOf("const NAV_GROUPS = [")) + 2);
+const groups = [...groupsSrc.matchAll(/\{ id: "([a-z]+)", pages: (\[.*?\]) \}/g)].map((m) => ({ id: m[1], pages: [...m[2].matchAll(/\["([a-z0-9]+)", "([^"]+)"\]/g)].map((p) => p[1]) }));
+
+test("every area has a top tab and every page a view", () => {
+  assert.ok(groups.length >= 7);
+  for (const g of groups) {
+    assert.match(html, new RegExp(`data-group="${g.id}"`), `top tab for ${g.id}`);
+    for (const v of g.pages) assert.match(html, new RegExp(`id="view-${v}"`), `view for ${v}`);
+  }
+});
+
+test("Rocks is its own area holding every rock page; Start here keeps no rock moves", () => {
+  const rocks = groups.find((g) => g.id === "rocks");
+  assert.deepEqual(rocks.pages, ["rockmoves", "plan", "rocks", "ecomrocks"]);
+  const others = groups.filter((g) => g.id !== "rocks").flatMap((g) => g.pages);
+  for (const v of rocks.pages) assert.ok(!others.includes(v), `${v} only under Rocks`);
+  const start = html.slice(html.indexOf('id="view-start"'), html.indexOf("</section>", html.indexOf('id="focus"')));
+  assert.ok(!start.includes('id="rockmoves"'));
+  assert.match(html, /id="view-rockmoves"[\s\S]*?id="rockmoves"/);
+  const own = app.slice(app.indexOf("function renderOwnWork()"), app.indexOf("function rockMovesBadge()"));
+  assert.ok(!/moveCard|suggestionRow|mv-add/.test(own), "Your own work draws no rock moves");
+});
