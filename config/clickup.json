@@ -156,5 +156,16 @@
   "landingPages": {
     "categoryLabel": "Landing Page",
     "_comment": "Alex, 2026-12-03: a Task Category option 'Landing Page' for any LP or landing page, usually from an outside requestor, surfaced on its own tab (Planning > Landing pages). Open tickets whose name looks like a landing page but carry another category are suggested."
+  },
+  "reminders": {
+    "_comment": "Alex's own reminders (Alex, 2026-12-08: moved here from the ECOM Slack List). Space 'Alex Turney Reminders', one list. No assignees, ever: they would notify people. Who a reminder is about is the title's initials ('BT: Next Steps 90 Day' = Blake Tucker), matched to config/people.json. Read into From Slack on Start here; written only by src/send/clickup-reminder.js, only to this list, every write recorded under clickup/writes/.",
+    "listId": "1700220000002083",
+    "name": "ClickUp reminders",
+    "doneStatus": "complete",
+    "fields": {
+      "checkIn": "26be198e-0a33-4b1a-97c3-fb402c33376e",
+      "slackRef": "96906fb1-36dc-40b1-96e5-86e568e480d9",
+      "clickupRef": "d20c10c9-56e4-4ae9-9060-5a101d33acbc"
+    }
   }
 }

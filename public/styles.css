@@ -2015,3 +2015,10 @@ main { padding-bottom: 88px; }
 .sl-group-overdue b { color: var(--red); }
 .sl-group-checkin b { color: var(--amber-ink); }
 .sl-quick { white-space: nowrap; }
+
+/* ClickUp reminders: new reminder form, move banner */
+.rm-add { margin: 6px 0; }
+.rm-form { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 8px 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.7); }
+.rm-form .rm-text { flex: 1 1 260px; min-width: 200px; }
+.rm-form .rm-note { flex-basis: 100%; margin: 0; }
+.rm-move { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; padding: 10px; border-radius: 10px; background: var(--amber-bg); border: 1px solid var(--amber); }

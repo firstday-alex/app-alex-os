@@ -8323,12 +8323,13 @@ function slackRow(i) {
     : i.kind === "reminder"
       ? `${i.at ? (Date.parse(i.at) < Date.now() ? `was due ${slackWhen(i.at)}` : `due ${slackWhen(i.at)}`) : "no time set"}${i.recurring ? " · repeats" : ""}`
       : i.kind === "list"
-        ? [i.list, i.checkIn ? `check in ${slDate(i.checkIn)}` : "", i.due ? `${i.due < todayIso() ? "was due" : "due"} ${slDate(i.due)}` : "no due date", i.owner ?? "no assignee", slackAge(i)].filter(Boolean).join(" · ")
+        ? [i.list, i.checkIn ? `check in ${slDate(i.checkIn)}` : "", i.due ? `${i.due < todayIso() ? "was due" : "due"} ${slDate(i.due)}` : "no due date", i.source === "clickup" && i.owner === state.alexName ? "yours" : i.owner ?? "no assignee", i.unknownInitials ? "press With to pick who" : "", slackAge(i)].filter(Boolean).join(" · ")
         : `${i.from} · saved ${slackWhen(i.at)}`;
   const k = esc(i.key);
   const dismiss = `<button type="button" class="ghost sm" data-sl-dismiss="${k}" title="Hide it here for today. Nothing changes in Slack; it is back tomorrow.">Dismiss today</button>`;
   // One click to move the date, where a date most needs moving.
   const grp = slackGroupOf(i, { today: todayIso() });
+  const cu = i.source === "clickup";
   const quick = i.kind === "list" && ["overdue", "today", "nodate"].includes(grp)
     ? [["Tomorrow", nextWorkingDay(todayIso())], ["Mon", nextMonday(todayIso())]]
         .filter(([, d], n, all) => n === 0 || d !== all[0][1])
@@ -8339,9 +8340,11 @@ function slackRow(i) {
     ? `${quick}<button type="button" class="ghost sm" data-sl-open="nudge" data-sl-key="${k}">${grp === "checkin" ? "<b>Nudge</b>" : "Nudge"}</button>
        <button type="button" class="ghost sm" data-sl-open="due" data-sl-key="${k}">Due date</button>
        <button type="button" class="ghost sm" data-sl-open="checkIn" data-sl-key="${k}">Check-in</button>
-       <button type="button" class="ghost sm" data-sl-open="assignee" data-sl-key="${k}">Assignee</button>
+       <button type="button" class="ghost sm" data-sl-open="assignee" data-sl-key="${k}"${cu ? ' title="Who it is about: sets the initials in the title. Nobody is assigned or notified."' : ""}>${cu ? "With" : "Assignee"}</button>
        ${dismiss}
-       <button type="button" class="sm" data-sl-complete="${k}" title="Ticks it done in your Slack List, so it leaves the open list. The row is not deleted.">Complete in Slack</button>`
+       ${cu
+         ? `<button type="button" class="sm" data-sl-complete="${k}" title="Sets it to complete in ClickUp, so it leaves the open list.">Complete</button>`
+         : `<button type="button" class="sm" data-sl-complete="${k}" title="Ticks it done in your Slack List, so it leaves the open list. The row is not deleted.">Complete in Slack</button>`}`
     : i.kind === "reminder"
       ? `${dismiss}<button type="button" class="sm" data-sl-done="${k}"${i.reminderId ? ` data-sl-reminder="${esc(i.reminderId)}"` : ""} title="Marks the reminder complete in Slack">Complete in Slack</button>`
       : `${dismiss}<button type="button" class="ghost sm" data-sl-done="${k}" title="Hide it here for good. It stays saved in Slack.">Remove here</button>`;
@@ -8351,7 +8354,8 @@ function slackRow(i) {
       <span class="sl-text">${slackTextHtml(i)}</span>
       <span class="sl-meta">${esc(meta)}</span>
       <span class="q-acts sl-acts">
-        ${i.url ? `<a class="ql" href="${esc(i.url)}" target="_blank" rel="noreferrer">Open in Slack ↗</a>` : ""}
+        ${i.url ? `<a class="ql" href="${esc(i.url)}" target="_blank" rel="noreferrer">${cu ? "Open in ClickUp" : "Open in Slack"} ↗</a>` : ""}
+        ${cu ? (i.links ?? []).map((l) => `<a class="ql" href="${esc(l.url)}" target="_blank" rel="noreferrer">${esc(l.label ?? "Link")} ↗</a>`).join("") : ""}
         ${acts}
       </span>
       ${open ? `<div class="sl-panel">${slackPanel(i, open)}</div>` : ""}
@@ -8381,7 +8385,7 @@ function slackTextHtml(i) {
   }
   html += esc(text.slice(at));
   // Labelled links: the label is in the text, the address is not. Link each label once.
-  for (const l of i.links ?? []) {
+  for (const l of i.refLinks ? [] : i.links ?? []) {
     if (!l.label || text.includes(l.url)) continue;
     const label = esc(l.label);
     const idx = html.indexOf(label);
@@ -8403,7 +8407,7 @@ function slackPanel(i, what) {
   }
   if (what === "assignee") {
     const names = [...new Set((state.people ?? []).map((p) => p.name).filter(Boolean))];
-    return `<label>Assignee <select class="sm" data-sl-person>${names.map((n) => `<option${n === i.owner ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+    return `<label>${i.source === "clickup" ? "About (initials in the title; nobody is notified)" : "Assignee"} <select class="sm" data-sl-person>${names.map((n) => `<option${n === i.owner ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
       <button type="button" class="sm" data-sl-set="assignee" data-sl-key="${k}">Set in Slack</button>
       <button type="button" class="ghost sm" data-sl-close>Cancel</button>${msg}`;
   }
@@ -8426,9 +8430,10 @@ function slackSection(kinds, title, sub) {
   const items = kinds.flatMap((k) => d[k] ?? []);
   const notes = d.notes ?? [];
   // Say so when Slack had nothing, so an empty read never looks like a missing section.
-  if (!items.length && !notes.length) return `<div class="mv-sec"><span>${esc(title)}</span><span class="meta">Nothing open: no reminders, to-dos${(d.lists ?? []).length || kinds.includes("lists") ? ", list rows" : ""} or saved messages came back from Slack.</span></div>`;
+  if (!items.length && !notes.length) return `<div class="mv-sec"><span>${esc(title)}</span><span class="meta">Nothing open: no ClickUp reminders, Slack reminders or saved messages.</span></div>${reminderForm(d)}`;
   // By what needs doing when, with Yours / With others (Alex, 2026-12-08).
   const me = state.alexName;
+  const head = `${reminderMoveBanner(d)}${reminderForm(d)}`;
   const counts = ownerCounts(items, me);
   if (!counts[slackTodo.who] && slackTodo.who !== "all") slackTodo.who = "all";
   const groups = groupSlackTodos(items, { today: todayIso(), me, who: slackTodo.who });
@@ -8442,8 +8447,105 @@ function slackSection(kinds, title, sub) {
       <div class="mt-list">${g.items.map(slackRow).join("")}</div>`)
     .join("");
   return `<div class="mv-sec"><span>${esc(title)} ${items.length ? `<span class="mt-n">${items.length}</span>` : ""}</span><span class="meta">${esc(sub)}</span></div>
-    ${tabs}${body}
+    ${head}${tabs}${body}
     ${notes.map((n) => `<p class="meta sl-note">${esc(n)}</p>`).join("")}`;
+}
+
+/* ClickUp reminders (Alex, 2026-12-08): add one here, and move the ECOM Slack List across. */
+const reminderUi = { form: false, msg: null, moving: false, armed: false, moveMsg: null };
+
+/** A small form for a new reminder: what, who it is about (initials in the title), dates. */
+function reminderForm(d) {
+  if (!d?.migration?.enabled) return "";
+  if (!reminderUi.form) return `<p class="rm-add"><button type="button" class="ghost sm" data-rm-form>+ New reminder</button>${reminderUi.msg ? ` <span class="meta">${esc(reminderUi.msg)}</span>` : ""}</p>`;
+  const names = [...new Set((state.people ?? []).map((p) => p.name).filter((n) => n && n !== state.alexName))];
+  return `<div class="rm-form">
+      <input type="text" class="sm rm-text" data-rm-text placeholder="What to remember" maxlength="400">
+      <label>About <select class="sm" data-rm-who><option value="">Just me</option>${names.map((n) => `<option>${esc(n)}</option>`).join("")}</select></label>
+      <label>Due <input type="date" class="sm" data-rm-due min="${esc(todayIso())}"></label>
+      <label>Check in <input type="date" class="sm" data-rm-check min="${esc(todayIso())}"></label>
+      <button type="button" class="sm" data-rm-create>Add to ClickUp</button>
+      <button type="button" class="ghost sm" data-rm-form>Cancel</button>
+      <span class="meta rm-msg">${esc(reminderUi.msg ?? "")}</span>
+      <p class="meta rm-note">No one is assigned, so nobody is notified. Who it is about goes in the title as initials (BT: …).</p>
+    </div>`;
+}
+
+/** While rows remain on the ECOM Slack List: move them to ClickUp, then tick them in Slack. */
+function reminderMoveBanner(d) {
+  const m = d?.migration;
+  if (!m?.enabled || (!m.pending && !reminderUi.moveMsg)) return "";
+  if (!m.pending) return `<p class="rm-move meta">${esc(reminderUi.moveMsg)}</p>`;
+  return `<div class="rm-move">
+      <span><b>${esc(plural(m.pending, "row is", "rows are"))} still on your ECOM Slack List.</b> Move ${m.pending === 1 ? "it" : "them"} to your ClickUp reminders: each is copied (who as initials, due, check-in, a link back), then ticked done in Slack.</span>
+      <button type="button" class="sm" data-rm-move ${reminderUi.moving ? "disabled" : ""}>${reminderUi.moving ? "Moving…" : reminderUi.armed ? `Yes, move ${m.pending}` : "Move to ClickUp"}</button>
+      ${reminderUi.moveMsg ? `<span class="meta">${esc(reminderUi.moveMsg)}</span>` : ""}
+    </div>`;
+}
+
+document.addEventListener("click", async (event) => {
+  const t = event.target;
+  if (t.closest("[data-rm-form]")) {
+    reminderUi.form = !reminderUi.form;
+    reminderUi.msg = null;
+    return slackRedraw();
+  }
+  const create = t.closest("[data-rm-create]");
+  if (create) {
+    const box = create.closest(".rm-form");
+    const text = box.querySelector("[data-rm-text]").value.trim();
+    if (!text) {
+      box.querySelector(".rm-msg").textContent = "Write what to remember.";
+      return;
+    }
+    create.disabled = true;
+    try {
+      await slackPost({ create: { text, who: box.querySelector("[data-rm-who]").value, due: box.querySelector("[data-rm-due]").value, checkIn: box.querySelector("[data-rm-check]").value } });
+      reminderUi.form = false;
+      reminderUi.msg = "Added to ClickUp.";
+      await reloadSlackTodos();
+    } catch (err) {
+      create.disabled = false;
+      box.querySelector(".rm-msg").textContent = `Not added: ${err.message}`;
+    }
+    return;
+  }
+  const move = t.closest("[data-rm-move]");
+  if (!move) return;
+  // Two clicks: it writes to ClickUp and ticks rows in Slack.
+  if (!reminderUi.armed) {
+    reminderUi.armed = true;
+    return slackRedraw();
+  }
+  reminderUi.armed = false;
+  reminderUi.moving = true;
+  reminderUi.moveMsg = null;
+  slackRedraw();
+  let moved = 0;
+  const errors = [];
+  try {
+    // A batch at a time, until nothing is pending or a batch gets nowhere.
+    for (let round = 0; round < 20; round++) {
+      const r = await slackPost({ migrate: true });
+      moved += r.ticked ?? 0;
+      errors.push(...(r.errors ?? []));
+      reminderUi.moveMsg = `Moved ${moved} so far…`;
+      slackRedraw();
+      if (!r.pending || !r.ticked) break;
+    }
+    reminderUi.moveMsg = `Moved ${plural(moved, "row", "rows")} to ClickUp and ticked ${moved === 1 ? "it" : "them"} in Slack.${errors.length ? ` Not moved: ${errors.slice(0, 3).join("; ")}${errors.length > 3 ? ` and ${errors.length - 3} more` : ""}.` : ""}`;
+  } catch (err) {
+    reminderUi.moveMsg = `Stopped after ${moved}: ${err.message}. Press Move again to carry on; nothing is copied twice.`;
+  } finally {
+    reminderUi.moving = false;
+    await reloadSlackTodos();
+  }
+});
+
+/** Read the to-dos again, after a change made elsewhere than one row. */
+async function reloadSlackTodos() {
+  slackTodo.loading = false;
+  await loadSlackTodos();
 }
 
 /** "added 12 days ago" on a list row older than a day: how long it has been open. */
@@ -8542,7 +8644,8 @@ document.addEventListener("click", async (event) => {
       await slackPost({ dismiss: dis.dataset.slDismiss });
       dropSlackItem(dis.dataset.slDismiss);
     } else if (done) {
-      if (!confirm("Tick this off in your Slack List? It leaves the open list (the row is not deleted).")) return (b.disabled = false);
+      const isCu = (slackTodo.data?.lists ?? []).some((i) => i.key === done.dataset.slComplete && i.source === "clickup");
+      if (!confirm(isCu ? "Mark this reminder complete in ClickUp? It leaves the open list." : "Tick this off in your Slack List? It leaves the open list (the row is not deleted).")) return (b.disabled = false);
       await slackPost({ edit: { key: done.dataset.slComplete, action: "complete" } });
       dropSlackItem(done.dataset.slComplete);
     } else if (set) {
@@ -8832,7 +8935,7 @@ function renderMoves() {
       <p class="mv-sub">${esc([rockCount ? plural(rockCount, "thing", "things") : "", d.picks.length ? `${done.length}/${d.picks.length} rock moves done` : ""].filter(Boolean).join(" · ") || "Slack to-dos, your tickets and rock moves")}</p>
       ${moves.error ? `<p class="triage-error">${esc(moves.error)}</p>` : ""}
       ${reviews.length ? `<div class="mv-sec"><span>Waiting on your review <span class="mt-n">${reviews.length}</span></span><span class="meta">Your QA, VQA or review tickets someone is waiting on: clear these first</span></div><div class="mt-list">${reviews.map(myTicketRow).join("")}</div>` : ""}
-      ${tab === "tidy" ? tidyList(tidy) : tab === "unblock" ? unblockList(unblock, reviews) : `${slackSection(["todos", "reminders", "lists", "saved"], "From Slack", "Your to-dos, reminders, lists and saved messages")}${myTicketsHtml()}${myTicketsHtml() ? `<div class="mv-sec"><span>Rock moves</span><span class="meta">Decisions and plan items that move a rock</span></div>` : ""}
+      ${tab === "tidy" ? tidyList(tidy) : tab === "unblock" ? unblockList(unblock, reviews) : `${slackSection(["todos", "reminders", "lists", "saved"], "To-dos", "Your ClickUp reminders, Slack reminders and saved messages")}${myTicketsHtml()}${myTicketsHtml() ? `<div class="mv-sec"><span>Rock moves</span><span class="meta">Decisions and plan items that move a rock</span></div>` : ""}
       ${open.length ? `<div class="mv-list">${open.map(moveCard).join("")}</div>` : ""}
       ${done.length ? `<div class="mv-list mv-done-list">${done.map(moveCard).join("")}</div>` : ""}
       ${sugs.length ? `${d.picks.length || hidden > 0 || moves.more ? `<div class="mv-sec"><span>${d.picks.length ? "More that would move a rock" : ""}</span>${hidden > 0 || moves.more ? `<button type="button" class="link-btn" data-mv="more">${moves.more ? "Fewer" : `${hidden} more`}</button>` : ""}</div>` : ""}
