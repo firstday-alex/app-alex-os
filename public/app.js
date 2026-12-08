@@ -6,6 +6,7 @@
 
 import { groupByPerson, groupLine, YOU, NOBODY } from "./flag-groups.js";
 import { stuckTickets, stuckCount } from "./stuck.js";
+import { otherKindOf } from "./flag-groups.js";
 import { weekStartOf as qWeekStartOf, monthName as qMonthName, shortDay as qShortDay } from "./quarter.js";
 import { buildAgenda, agendaText } from "./workshop.js";
 import { kudosWeek, kudosPage, kudosFileName, addImages, taskIdOf, winKeyOf } from "./kudos.js";
@@ -625,6 +626,7 @@ const NUDGE_KINDS = {
 const QUEUE_KINDS = [
   ["", "All"], ["reply", "Reply"], ["decide", "Decide"],
   ["carried", "Carried over"], ["stalled", "Stuck tickets"], ["idle", "Nothing started"], ["unanswered", "Unanswered"], ["bounced", "Bounced back"], ["nudge-other", "Other nudges"],
+  ["o-rocks", "Rocks at risk"], ["o-tests", "Tests"], ["o-left", "Left the sprint"], ["o-data", "Data problems"],
   ["due", "Due dates"], ["org", "Rock setup"], ["other", "Other"],
 ];
 const NUDGE_TABS = new Set(["carried", "stalled", "idle", "unanswered", "bounced", "nudge-other"]);
@@ -634,7 +636,7 @@ const actionKey = (f) => {
   if (tierOf(f) !== "high") return tierOf(f);
   const act = nextActionOf(f);
   if (act === "nudge") return NUDGE_KINDS[f.rule] ?? "nudge-other";
-  return ACTION_LABEL[act] ? act : "other";
+  return ACTION_LABEL[act] ? act : otherKindOf(f);
 };
 /** Whether a flag is in a kind filter; "nudge" means any nudge. */
 const kindMatches = (f, k) => !k || (k === "nudge" ? NUDGE_TABS.has(actionKey(f)) : actionKey(f) === k);
@@ -660,11 +662,15 @@ const KIND_HINT = {
   "nudge-other": "Other things to nudge someone about",
   due: "Dates slipping or missing",
   org: "Rock & tactic setup, low priority",
-  other: "Everything else",
+  "o-rocks": "Rocks at risk, off course or overloaded",
+  "o-tests": "Live test results: calls to make, verdicts, metrics out of band",
+  "o-left": "Tickets that left Current Sprint: move back or confirm",
+  "o-data": "A source could not be read or is not set up",
+  other: "Anything that fits none of the above",
 };
 /** The opening screen: one big button per kind that has something in it. */
 function kindChooser(base) {
-  const tone = (k) => (["reply"].includes(k) ? "high" : k === "decide" ? "decide" : NUDGE_TABS.has(k) ? "nudge" : k === "due" ? "due" : k === "org" ? "org" : "other");
+  const tone = (k) => (["reply"].includes(k) ? "high" : k === "decide" || k === "o-rocks" ? "decide" : NUDGE_TABS.has(k) ? "nudge" : k === "due" ? "due" : k === "org" ? "org" : "other");
   const cards = QUEUE_KINDS
     .map(([k, l]) => [k, l, kindCount(base, k)])
     .filter(([k, , n]) => k !== "" && n)

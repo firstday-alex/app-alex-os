@@ -120,3 +120,19 @@ export function groupLine(group) {
   const who = group.person === YOU ? "Yours" : group.person;
   return `${who} · ${n} sprint item${n === 1 ? "" : "s"}: ${group.summary}`;
 }
+
+/* What used to be one Other tab, by what it is about (Alex, 2026-12-08: "break out Other into
+   its sub categories"). Test alerts are every intelligems rule not listed as a data problem.
+   A rule in none of these still lands in Other, so nothing is ever dropped. */
+export const OTHER_KINDS = {
+  "leadership.rock_at_risk": "o-rocks",
+  "leadership.rock_off_course": "o-rocks",
+  "leadership.over_capacity": "o-rocks",
+  "crosslayer.rock_work_stalled": "o-rocks",
+  "clickup.task_disappeared": "o-left",
+  "shopify.metric_unavailable": "o-data",
+  "intelligems.test_fetch_failed": "o-data",
+  "intelligems.no_metrics_configured": "o-data",
+  "intelligems.unmapped_verdict": "o-data",
+};
+export const otherKindOf = (f) => OTHER_KINDS[f.rule] ?? (String(f.rule).startsWith("intelligems.") ? "o-tests" : "other");
