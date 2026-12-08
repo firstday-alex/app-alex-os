@@ -135,4 +135,17 @@ export const OTHER_KINDS = {
   "intelligems.no_metrics_configured": "o-data",
   "intelligems.unmapped_verdict": "o-data",
 };
+/* Rocks › Rocks at risk (Alex, 2026-12-08: rock alerts move out of What needs you to the
+   Rocks area). "risk": a rock in trouble (the o-rocks rules above). "setup": rock and tactic
+   setup to tidy, the low-priority tier What needs you called Rock & tactic setup. */
+export const ROCK_SETUP_RULES = new Set([
+  "crosslayer.big_swing_without_rock", "crosslayer.linked_by_title", "crosslayer.unrelated_pile",
+  "clickup.big_swing_field_missing", "clickup.no_big_swing_set",
+  "leadership.dropdown_missing_option", "leadership.dropdown_orphan_option", "leadership.rock_not_linked",
+  "leadership.rock_without_kpi", "leadership.shipped_without_date", "leadership.should_be_backlogged",
+  "leadership.unassigned", "leadership.mini_readout_unknown", "leadership.mini_readout_overdue", "leadership.check_in_overdue",
+]);
+/** "risk", "setup", or null when the flag stays in What needs you. */
+export const rockPageKind = (f) => (OTHER_KINDS[f.rule] === "o-rocks" ? "risk" : ROCK_SETUP_RULES.has(f.rule) ? "setup" : null);
+
 export const otherKindOf = (f) => OTHER_KINDS[f.rule] ?? (String(f.rule).startsWith("intelligems.") ? "o-tests" : "other");

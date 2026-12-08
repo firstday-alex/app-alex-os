@@ -6,7 +6,7 @@
 
 import { groupByPerson, groupLine, YOU, NOBODY } from "./flag-groups.js";
 import { stuckTickets, stuckCount } from "./stuck.js";
-import { otherKindOf } from "./flag-groups.js";
+import { otherKindOf, rockPageKind, ROCK_SETUP_RULES } from "./flag-groups.js";
 import { groupSlackTodos, groupOf as slackGroupOf, ownerCounts, nextWorkingDay, nextMonday, daysBetween as isoDaysBetween, nudgeWho } from "./slack-todo-groups.js";
 import { weekStartOf as qWeekStartOf, monthName as qMonthName, shortDay as qShortDay } from "./quarter.js";
 import { buildAgenda, agendaText } from "./workshop.js";
@@ -257,6 +257,7 @@ function renderAllFlags({ rebuildTools = false } = {}) {
   renderNextSteps();
   renderRuleCheck();
   renderCleaning();
+  renderRockRisk();
   // Start here re-ranks as flags are handled; the tab badges follow it.
   renderStart();
   renderMetrics();
@@ -628,8 +629,8 @@ const NUDGE_KINDS = {
 const QUEUE_KINDS = [
   ["", "All"], ["reply", "Reply"], ["decide", "Decide"],
   ["carried", "Carried over"], ["stalled", "Stuck tickets"], ["idle", "Nothing started"], ["unanswered", "Unanswered"], ["bounced", "Bounced back"], ["nudge-other", "Other nudges"],
-  ["o-rocks", "Rocks at risk"], ["o-tests", "Tests"], ["o-left", "Left the sprint"], ["o-data", "Data problems"],
-  ["due", "Due dates"], ["org", "Rock setup"], ["other", "Other"],
+  ["o-tests", "Tests"], ["o-left", "Left the sprint"], ["o-data", "Data problems"],
+  ["due", "Due dates"], ["other", "Other"],
 ];
 const NUDGE_TABS = new Set(["carried", "stalled", "idle", "unanswered", "bounced", "nudge-other"]);
 const ACTION_LABEL = { reply: "Reply", decide: "Decide", nudge: "Nudge" };
@@ -710,13 +711,8 @@ function noRockPeople() {
    organization (those are low priority) vs higher importance things"). Your queue's open
    list is three sections in this order; Do first only takes from the first. */
 const TIER_DUE = new Set(["nextstep.overdue", "nextstep.due_not_started", "nextstep.no_due_date", "nextstep.rock_due_not_moving"]);
-const TIER_ORG = new Set([
-  "crosslayer.big_swing_without_rock", "crosslayer.linked_by_title", "crosslayer.unrelated_pile",
-  "clickup.big_swing_field_missing", "clickup.no_big_swing_set",
-  "leadership.dropdown_missing_option", "leadership.dropdown_orphan_option", "leadership.rock_not_linked",
-  "leadership.rock_without_kpi", "leadership.shipped_without_date", "leadership.should_be_backlogged",
-  "leadership.unassigned", "leadership.mini_readout_unknown", "leadership.mini_readout_overdue", "leadership.check_in_overdue",
-]);
+// Rock & tactic setup: its flags are on Rocks › Rocks at risk now (public/flag-groups.js).
+const TIER_ORG = ROCK_SETUP_RULES;
 const TIERS = [
   ["high", "Needs you", "Replies, sprint calls, nudges and rocks in trouble, highest first"],
   ["due", "Due dates", "Dates slipping or missing"],
@@ -763,7 +759,8 @@ function tierSections(items, line, { limitHigh = Infinity, more = () => "" } = {
 function queuePool(flags, view, covered) {
   if (view !== "open") return flags.filter((f) => !isContextFlag(f) && viewOf(f) === view);
   // Everything to act on, ranked; tidying (missing fields, tidy-ups) is on Cleaning.
-  const elsewhere = (f) => covered.has(f.id) || nextActionOf(f) === "fix" || HYGIENE_RULES.has(f.rule);
+  // Rocks in trouble and rock setup are on Rocks › Rocks at risk (Alex, 2026-12-08).
+  const elsewhere = (f) => covered.has(f.id) || nextActionOf(f) === "fix" || HYGIENE_RULES.has(f.rule) || Boolean(rockPageKind(f));
   return rankedFlags(flags).filter((f) => !elsewhere(f));
 }
 
@@ -3818,7 +3815,10 @@ function startItems() {
   if (!state.report) return [];
   const items = [];
   const add = (x) => items.push(x);
-  const open = rankedFlags(state.report.flags ?? []).filter((f) => !HYGIENE_RULES.has(f.rule));
+  const all = rankedFlags(state.report.flags ?? []).filter((f) => !HYGIENE_RULES.has(f.rule));
+  // Rock alerts are counted once, as "rocks off course" pointing at Rocks › Rocks at risk,
+  // not again among the calls, P1s and the rest of Your queue.
+  const open = all.filter((f) => !rockPageKind(f));
   const by = (fn) => open.filter(fn);
   const now = new Date();
 
@@ -3839,8 +3839,8 @@ function startItems() {
   const p1 = by((f) => f.severity === "p1" && !nextActionOf(f) && !HYGIENE_RULES.has(f.rule));
   if (p1.length) add({ score: 75, group: "team", tone: "bad", text: `${plural(p1.length, "P1 item", "P1 items")} open`, detail: p1.slice(0, 2).map((f) => f.message).join(" · "), go: { view: "readout" } });
 
-  const offCourse = by((f) => f.rule === "leadership.rock_off_course");
-  if (offCourse.length) add({ score: 70, group: "rocks", tone: "bad", text: `${plural(offCourse.length, "rock", "rocks")} off course`, detail: offCourse.map((f) => f.subject?.label).filter(Boolean).join(" · "), go: { view: "plan" } });
+  const offCourse = all.filter((f) => f.rule === "leadership.rock_off_course");
+  if (offCourse.length) add({ score: 70, group: "rocks", tone: "bad", text: `${plural(offCourse.length, "rock", "rocks")} off course`, detail: offCourse.map((f) => f.subject?.label).filter(Boolean).join(" · "), go: { view: "rockrisk" } });
 
   // The day's own job.
   const weekday = now.getDay();
@@ -7910,7 +7910,7 @@ const NAV_GROUPS = [
   { id: "cleaning", pages: [["cleaning", "Tidy-ups"]] },
   // Rocks, its own area (Alex, 2026-12-08: "all rocks should move to a top-level rocks tab
   // with badging in top level nav").
-  { id: "rocks", pages: [["rockmoves", "Rock moves"], ["plan", "Quarter"], ["rocks", "Rocks"], ["ecomrocks", "Rock map"]] },
+  { id: "rocks", pages: [["rockmoves", "Rock moves"], ["rockrisk", "Rocks at risk"], ["plan", "Quarter"], ["rocks", "Rocks"], ["ecomrocks", "Rock map"]] },
   { id: "planning", pages: [["backlog", "Backlog"], ["landingpages", "Landing pages"], ["workshop", "Workshop"], ["ideation", "Ideation"]] },
   { id: "metrics", pages: [["livetests", "Live tests"], ["metrics", "Store metrics"]] },
   { id: "post", pages: [["mystandup", "1. My stand-up"], ["upsu", "2. Team update"], ["summary", "3. Daily summary"], ["speech", "4. Speak"]] },
@@ -7958,7 +7958,7 @@ function pageCounts(items) {
     readout: { n: open.length, urgent: urgent("readout") },
     sprint: { n: people, urgent: urgent("sprint") },
     donehygiene: { n: hygiene, urgent: openNoRock > 0 },
-    plan: { n: offCourse, urgent: offCourse > 0 },
+    rockrisk: { n: rockRiskFlags().length, urgent: offCourse > 0 },
     rockmoves: rockMovesBadge(),
     thisweek: { n: wins ? 1 : 0, urgent: false },
   };
@@ -9238,6 +9238,7 @@ document.addEventListener("click", (event) => {
   const id = b.dataset.pageOpen;
   pageOpen.has(id) ? pageOpen.delete(id) : pageOpen.add(id);
   renderCleaning();
+  renderRockRisk();
   renderMetrics();
 });
 
@@ -9251,6 +9252,26 @@ function renderCleaning() {
   const done = (drift.tickets ?? []).filter((t) => !kept.has(driftKey(t))).length + needsRock().length + needsTactic().length;
   const toDone = `<a class="start-step cl-done" href="#donehygiene"><b>Done tickets: assignees, rocks and tactics →</b><span class="meta">${done ? `${esc(plural(done, "done ticket", "done tickets"))} to tidy on Ticket Hygiene` : "Ticket Hygiene: nothing to tidy"}</span></a>`;
   root.innerHTML = toDone + (list.length ? `<p class="meta">${esc(plural(list.length, "tidy-up", "tidy-ups"))} open on open tickets.</p>${flagRows(list)}` : `<p class="sub mv-clear">✓ Nothing to tidy on open tickets. They have their fields filled in.</p>`);
+}
+
+/* Rocks › Rocks at risk (Alex, 2026-12-08): rocks in trouble, ranked, then the rock and
+   tactic setup to tidy, folded. Moved here from What needs you, same rows and actions. */
+const rockPageOpen = (f, kind) => viewOf(f) === "open" && !isContextFlag(f) && rockPageKind(f) === kind;
+function rockRiskFlags() {
+  return rankedFlags((state.report?.flags ?? []).filter((f) => rockPageOpen(f, "risk")));
+}
+function rockSetupFlags() {
+  return rankedFlags((state.report?.flags ?? []).filter((f) => rockPageOpen(f, "setup")));
+}
+function renderRockRisk() {
+  const root = $("rockrisk");
+  if (!root || $("view-rockrisk")?.classList.contains("hidden")) return;
+  if (!state.report) return void (root.innerHTML = `<p class="sub">Loading the readout…</p>`);
+  const risk = rockRiskFlags();
+  const setup = rockSetupFlags();
+  root.innerHTML = `${risk.length ? `<p class="meta">${esc(plural(risk.length, "rock alert", "rock alerts"))} open, most urgent first.</p>${flagRows(risk)}` : `<p class="sub mv-clear">✓ No rock is at risk or off course.</p>`}
+    ${setup.length ? `<details class="section rr-setup"><summary><h2>Rock &amp; tactic setup</h2><span class="sec-count">${esc(setup.length)}</span></summary>
+      <p class="meta">Low priority: linking, fields and check-ins to tidy when there is time.</p>${flagRows(setup)}</details>` : ""}`;
 }
 
 /** Test and store flags: open ones, plus the store moves shown for context. Calls first. */
@@ -9745,6 +9766,7 @@ function showView(name) {
   if (name === "start" || name === "rockmoves") loadMoves();
   if (name === "rockmoves" && moves.data) renderRockMoves();
   if (name === "cleaning") renderCleaning();
+  if (name === "rockrisk") renderRockRisk();
   if (name === "metrics") renderMetrics();
   if (name === "livetests") renderLiveTests();
   if (name === "summary") {

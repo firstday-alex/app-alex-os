@@ -21,7 +21,7 @@ test("every area has a top tab and every page a view", () => {
 
 test("Rocks is its own area holding every rock page; Start here keeps no rock moves", () => {
   const rocks = groups.find((g) => g.id === "rocks");
-  assert.deepEqual(rocks.pages, ["rockmoves", "plan", "rocks", "ecomrocks"]);
+  assert.deepEqual(rocks.pages, ["rockmoves", "rockrisk", "plan", "rocks", "ecomrocks"]);
   const others = groups.filter((g) => g.id !== "rocks").flatMap((g) => g.pages);
   for (const v of rocks.pages) assert.ok(!others.includes(v), `${v} only under Rocks`);
   const start = html.slice(html.indexOf('id="view-start"'), html.indexOf("</section>", html.indexOf('id="focus"')));
@@ -29,4 +29,17 @@ test("Rocks is its own area holding every rock page; Start here keeps no rock mo
   assert.match(html, /id="view-rockmoves"[\s\S]*?id="rockmoves"/);
   const own = app.slice(app.indexOf("function renderOwnWork()"), app.indexOf("function rockMovesBadge()"));
   assert.ok(!/moveCard|suggestionRow|mv-add/.test(own), "Your own work draws no rock moves");
+});
+
+test("rock alerts and rock setup leave What needs you for Rocks › Rocks at risk", async () => {
+  const { rockPageKind } = await import("../public/flag-groups.js");
+  assert.equal(rockPageKind({ rule: "leadership.rock_off_course" }), "risk");
+  assert.equal(rockPageKind({ rule: "crosslayer.rock_work_stalled" }), "risk");
+  assert.equal(rockPageKind({ rule: "leadership.check_in_overdue" }), "setup");
+  assert.equal(rockPageKind({ rule: "clickup.stalled" }), null);
+  assert.match(app, /Boolean\(rockPageKind\(f\)\)/, "the queue's open pool leaves them out");
+  const kinds = app.slice(app.indexOf("const QUEUE_KINDS"), app.indexOf("];", app.indexOf("const QUEUE_KINDS")));
+  assert.ok(!/"o-rocks"|"org"/.test(kinds), "no Rocks at risk or Rock setup tab in What needs you");
+  assert.ok(groups.find((g) => g.id === "rocks").pages.includes("rockrisk"));
+  assert.ok(!/href="#ecomrocks"/.test(html), "the Resources duplicate of Rock map is gone");
 });
