@@ -468,7 +468,7 @@ function latestCommentsHtml(flag) {
 function stuckList(flags) {
   const list = stuckTickets(flags, state.flagCtx?.tasks ?? new Map());
   if (!list.length) return `<p class="sub q-empty">No stuck tickets.</p>`;
-  return `<p class="q-label q-tier q-tier-high">Stuck tickets <span class="q-tier-n">${esc(list.length)}</span> <span class="meta">worst first: longest in one status, then longest untouched</span></p>
+  return `<p class="q-label q-tier q-tier-high">Stuck tickets <span class="q-tier-n">${esc(list.length)}</span> <span class="meta">worst first: longest in one status, then longest untouched. All counts are calendar days, weekends included.</span></p>
     <div class="q-list q-stuck-list">${list.map(stuckCard).join("")}</div>`;
 }
 
