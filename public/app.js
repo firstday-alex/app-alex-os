@@ -7,7 +7,7 @@
 import { groupByPerson, groupLine, YOU, NOBODY } from "./flag-groups.js";
 import { stuckTickets, stuckCount } from "./stuck.js";
 import { otherKindOf } from "./flag-groups.js";
-import { groupSlackTodos, groupOf as slackGroupOf, ownerCounts, nextWorkingDay, nextMonday, daysBetween as isoDaysBetween } from "./slack-todo-groups.js";
+import { groupSlackTodos, groupOf as slackGroupOf, ownerCounts, nextWorkingDay, nextMonday, daysBetween as isoDaysBetween, rowActions, nudgeWho } from "./slack-todo-groups.js";
 import { weekStartOf as qWeekStartOf, monthName as qMonthName, shortDay as qShortDay } from "./quarter.js";
 import { buildAgenda, agendaText } from "./workshop.js";
 import { kudosWeek, kudosPage, kudosFileName, addImages, taskIdOf, winKeyOf } from "./kudos.js";
@@ -8317,13 +8317,13 @@ const todayIso = () => new Date().toLocaleDateString("en-CA");
    list (nudge, due date, check-in date, assignee), and "differentiate between remove from
    list and dismiss": Dismiss only hides it here for today; Complete ticks it off in Slack. */
 function slackRow(i) {
-  const label = `slack:${i.kind}`;
+  const label = i.source === "clickup" ? "clickup" : `slack:${i.kind}`;
   const meta = i.kind === "todo"
     ? [i.from, i.due ? `${Date.parse(i.due) < Date.now() ? "was due" : "due"} ${slackWhen(i.due)}` : ""].filter(Boolean).join(" · ") || "to-do"
     : i.kind === "reminder"
       ? `${i.at ? (Date.parse(i.at) < Date.now() ? `was due ${slackWhen(i.at)}` : `due ${slackWhen(i.at)}`) : "no time set"}${i.recurring ? " · repeats" : ""}`
       : i.kind === "list"
-        ? [i.list, i.checkIn ? `check in ${slDate(i.checkIn)}` : "", i.due ? `${i.due < todayIso() ? "was due" : "due"} ${slDate(i.due)}` : "no due date", i.source === "clickup" && i.owner === state.alexName ? "yours" : i.owner ?? "no assignee", i.unknownInitials ? "press With to pick who" : "", slackAge(i)].filter(Boolean).join(" · ")
+        ? [i.list, i.checkIn ? `check in ${slDate(i.checkIn)}` : "", i.due ? `${i.due < todayIso() ? "was due" : "due"} ${slDate(i.due)}` : "no due date", i.source === "clickup" && i.owner === state.alexName ? "yours" : i.owner ?? "no assignee", slackAge(i)].filter(Boolean).join(" · ")
         : `${i.from} · saved ${slackWhen(i.at)}`;
   const k = esc(i.key);
   const dismiss = `<button type="button" class="ghost sm" data-sl-dismiss="${k}" title="Hide it here for today. Nothing changes in Slack; it is back tomorrow.">Dismiss today</button>`;
@@ -8336,7 +8336,10 @@ function slackRow(i) {
         .map(([l, d]) => `<button type="button" class="ghost sm sl-quick" data-sl-quick="${esc(d)}" data-sl-key="${k}" title="Set the due date in Slack to ${esc(slDate(d))}">→ ${esc(l)}</button>`)
         .join("")
     : "";
-  const acts = i.kind === "list"
+  const nudgeBtn = `<button type="button" class="ghost sm" data-sl-open="nudge" data-sl-key="${k}" title="Draft a nudge to copy, or a reminder in your own Slack DM">${grp === "checkin" ? "<b>Nudge</b>" : "Nudge"}</button>`;
+  const acts = cu
+    ? (rowActions(i).includes("nudge") ? nudgeBtn : "")
+    : i.kind === "list"
     ? `${quick}<button type="button" class="ghost sm" data-sl-open="nudge" data-sl-key="${k}">${grp === "checkin" ? "<b>Nudge</b>" : "Nudge"}</button>
        <button type="button" class="ghost sm" data-sl-open="due" data-sl-key="${k}">Due date</button>
        <button type="button" class="ghost sm" data-sl-open="checkIn" data-sl-key="${k}">Check-in</button>
@@ -8412,13 +8415,13 @@ function slackPanel(i, what) {
       <button type="button" class="ghost sm" data-sl-close>Cancel</button>${msg}`;
   }
   // Nudge: a draft to the assignee, to copy, or to land in your own Slack DM at a set time.
-  const who = i.owner ?? "";
+  const who = i.source === "clickup" ? nudgeWho(i, state.alexName) : i.owner ?? "";
   const draft = `${who ? `@${who} ` : ""}quick check-in on "${i.text}"${i.due ? `, due ${slDate(i.due)}` : ""}. How is it going, and is there anything you need from me?`;
   return `<textarea class="sl-nudge" rows="3" data-sl-text>${esc(draft)}</textarea>
     <div class="bar">
       <button type="button" class="sm" data-sl-copy>Copy</button>
       ${who ? `<label>Remind me in Slack at <input type="datetime-local" class="sm" data-sl-at value="${esc(nextMorning())}"></label>
-      <button type="button" class="ghost sm" data-sl-remind="${esc(who)}">Remind me</button>` : `<span class="meta">No assignee on this row, so copy it and send it yourself.</span>`}
+      <button type="button" class="ghost sm" data-sl-remind="${esc(who)}">Remind me</button>` : `<span class="meta">${i.source === "clickup" ? "No one else's initials in the title, so copy it and send it yourself." : "No assignee on this row, so copy it and send it yourself."}</span>`}
       <button type="button" class="ghost sm" data-sl-close>Close</button>${msg}
     </div>`;
 }

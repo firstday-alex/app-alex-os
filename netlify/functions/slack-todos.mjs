@@ -7,9 +7,8 @@
 //   POST /slack-todos  { undo: key }               bring one back
 //   POST /slack-todos  { edit: { key, action, value } }   change an ECOM list row in Slack:
 //                      action due | checkIn (a date), assignee (a roster name), complete
-//                      (src/send/slack-list-edit.js). The same edit on a ClickUp reminder
-//                      goes to src/send/clickup-reminder.js instead (assignee there sets the
-//                      title's initials; assignees are never touched)
+//                      (src/send/slack-list-edit.js). Refused on a ClickUp reminder: those
+//                      are changed and closed in ClickUp itself (Alex, 2026-12-08)
 //   POST /slack-todos  { create: { text, who, due, checkIn } }   a new ClickUp reminder
 //   POST /slack-todos  { migrate: true, dryRun }   move the ECOM Slack List's open rows to the
 //                      ClickUp reminders list, a batch at a time (src/send/reminders-migrate.js)
@@ -24,7 +23,7 @@ import { isAuthorized, unauthorized, json } from "../../src/lib/dashboard-auth.j
 import { slackTodos, completeReminder } from "../../src/collectors/slack-todos.js";
 import { editListItem } from "../../src/send/slack-list-edit.js";
 import { readReminders } from "../../src/collectors/clickup-reminders.js";
-import { findReminder, editReminder, createReminder } from "../../src/send/clickup-reminder.js";
+import { findReminder, createReminder } from "../../src/send/clickup-reminder.js";
 import { migrateSlackList, readMigration } from "../../src/send/reminders-migrate.js";
 
 const DONE_KEY = "slack/todos-done.json";
@@ -68,7 +67,8 @@ export default async (req) => {
     if (body.edit) {
       const { key, action, value } = body.edit;
       const task = await findReminder({ config, token: process.env.CLICKUP_TOKEN, key, logger }).catch(() => null);
-      if (task) return json(await editReminder({ config, store, logger, key, action, value, task }));
+      // ClickUp reminders are edited and closed in ClickUp itself (Alex, 2026-12-08).
+      if (task) return json({ error: "Change or close this reminder in ClickUp." }, 409);
       return json(await editListItem({ config, logger, store, key, action, value }));
     }
     if (body.create) {

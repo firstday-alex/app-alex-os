@@ -50,3 +50,13 @@ test("one-click dates: tomorrow skips the weekend, Mon is the coming Monday", ()
   assert.equal(addDays("2026-12-31", 1), "2027-01-01");
   assert.equal(daysBetween("2026-11-26", today), 12);
 });
+
+test("ClickUp reminders offer Nudge only; a nudge goes to whoever the initials name, never to Alex", async () => {
+  const { rowActions, nudgeWho } = await import("../public/slack-todo-groups.js");
+  assert.deepEqual(rowActions({ kind: "list", source: "clickup" }), ["nudge"]);
+  assert.ok(rowActions({ kind: "list" }).includes("complete"), "a Slack List row keeps its edits");
+  assert.deepEqual(rowActions({ kind: "reminder" }), ["dismiss", "done"]);
+  assert.equal(nudgeWho({ owner: "Blake Tucker" }, "Alex Turney"), "Blake Tucker");
+  assert.equal(nudgeWho({ owner: "Alex Turney" }, "Alex Turney"), "");
+  assert.equal(nudgeWho({ owner: "ZZ (not on the roster)" }, "Alex Turney"), "");
+});

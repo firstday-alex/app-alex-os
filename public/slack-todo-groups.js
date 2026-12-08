@@ -19,13 +19,30 @@ export const SLACK_GROUPS = [
   ["today", "Due today", ""],
   ["week", "This week", "Due in the next 7 days"],
   ["later", "Later", ""],
-  ["nodate", "No due date", "Give each a date, or complete it"],
+  ["nodate", "No due date", "Give each a date in ClickUp, or close it there"],
   ["saved", "Saved messages", "Saved for later in Slack"],
 ];
 
 const DAY_MS = 86400000;
 const toMs = (iso) => Date.parse(`${iso}T12:00:00Z`);
 const toIso = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+/**
+ * What a to-do row offers on the page (Alex, 2026-12-08, once the Slack List had moved: "all
+ * actions should be through nudges on slack OR closing / editing the tickets on clickup"). A
+ * ClickUp reminder gets Nudge only; dates, who and closing are done in ClickUp itself.
+ */
+export function rowActions(item) {
+  if (item.source === "clickup") return ["nudge"];
+  if (item.kind === "list") return ["quick", "nudge", "due", "checkIn", "assignee", "dismiss", "complete"];
+  if (item.kind === "reminder") return ["dismiss", "done"];
+  return ["dismiss", "remove"];
+}
+
+/** Who a nudge on a row goes to: its holder, unless that is Alex (a reminder of his own). */
+export function nudgeWho(item, me) {
+  return item.owner && item.owner !== me && !/not on the roster/.test(item.owner) ? item.owner : "";
+}
 
 export function addDays(iso, n) {
   return toIso(toMs(iso) + n * DAY_MS);
