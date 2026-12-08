@@ -7,6 +7,7 @@
 import { groupByPerson, groupLine, YOU, NOBODY } from "./flag-groups.js";
 import { stuckTickets, stuckCount } from "./stuck.js";
 import { otherKindOf } from "./flag-groups.js";
+import { groupSlackTodos, groupOf as slackGroupOf, ownerCounts, nextWorkingDay, nextMonday, daysBetween as isoDaysBetween } from "./slack-todo-groups.js";
 import { weekStartOf as qWeekStartOf, monthName as qMonthName, shortDay as qShortDay } from "./quarter.js";
 import { buildAgenda, agendaText } from "./workshop.js";
 import { kudosWeek, kudosPage, kudosFileName, addImages, taskIdOf, winKeyOf } from "./kudos.js";
@@ -8280,7 +8281,7 @@ const WEEKDAY = (key) => new Date(`${key}T12:00:00Z`).toLocaleDateString(undefin
 /* --------------------------- Slack to-dos (Today's moves) ---------------------------
    Read live from Slack with Alex's user token (netlify/functions/slack-todos.mjs): only what
    Alex chose to come back to (reminders, Slack Lists, saved messages), under My work. */
-const slackTodo = { data: null, error: null, loading: false, open: null, msg: null };
+const slackTodo = { data: null, error: null, loading: false, open: null, msg: null, who: "all" };
 async function loadSlackTodos() {
   if (slackTodo.loading) return;
   slackTodo.loading = true;
@@ -8322,12 +8323,20 @@ function slackRow(i) {
     : i.kind === "reminder"
       ? `${i.at ? (Date.parse(i.at) < Date.now() ? `was due ${slackWhen(i.at)}` : `due ${slackWhen(i.at)}`) : "no time set"}${i.recurring ? " · repeats" : ""}`
       : i.kind === "list"
-        ? [i.list, i.checkIn ? `check in ${slDate(i.checkIn)}` : "", i.due ? `${i.due < todayIso() ? "was due" : "due"} ${slDate(i.due)}` : "no due date", i.owner ?? "no assignee"].filter(Boolean).join(" · ")
+        ? [i.list, i.checkIn ? `check in ${slDate(i.checkIn)}` : "", i.due ? `${i.due < todayIso() ? "was due" : "due"} ${slDate(i.due)}` : "no due date", i.owner ?? "no assignee", slackAge(i)].filter(Boolean).join(" · ")
         : `${i.from} · saved ${slackWhen(i.at)}`;
   const k = esc(i.key);
   const dismiss = `<button type="button" class="ghost sm" data-sl-dismiss="${k}" title="Hide it here for today. Nothing changes in Slack; it is back tomorrow.">Dismiss today</button>`;
+  // One click to move the date, where a date most needs moving.
+  const grp = slackGroupOf(i, { today: todayIso() });
+  const quick = i.kind === "list" && ["overdue", "today", "nodate"].includes(grp)
+    ? [["Tomorrow", nextWorkingDay(todayIso())], ["Mon", nextMonday(todayIso())]]
+        .filter(([, d], n, all) => n === 0 || d !== all[0][1])
+        .map(([l, d]) => `<button type="button" class="ghost sm sl-quick" data-sl-quick="${esc(d)}" data-sl-key="${k}" title="Set the due date in Slack to ${esc(slDate(d))}">→ ${esc(l)}</button>`)
+        .join("")
+    : "";
   const acts = i.kind === "list"
-    ? `<button type="button" class="ghost sm" data-sl-open="nudge" data-sl-key="${k}">Nudge</button>
+    ? `${quick}<button type="button" class="ghost sm" data-sl-open="nudge" data-sl-key="${k}">${grp === "checkin" ? "<b>Nudge</b>" : "Nudge"}</button>
        <button type="button" class="ghost sm" data-sl-open="due" data-sl-key="${k}">Due date</button>
        <button type="button" class="ghost sm" data-sl-open="checkIn" data-sl-key="${k}">Check-in</button>
        <button type="button" class="ghost sm" data-sl-open="assignee" data-sl-key="${k}">Assignee</button>
@@ -8418,10 +8427,57 @@ function slackSection(kinds, title, sub) {
   const notes = d.notes ?? [];
   // Say so when Slack had nothing, so an empty read never looks like a missing section.
   if (!items.length && !notes.length) return `<div class="mv-sec"><span>${esc(title)}</span><span class="meta">Nothing open: no reminders, to-dos${(d.lists ?? []).length || kinds.includes("lists") ? ", list rows" : ""} or saved messages came back from Slack.</span></div>`;
+  // By what needs doing when, with Yours / With others (Alex, 2026-12-08).
+  const me = state.alexName;
+  const counts = ownerCounts(items, me);
+  if (!counts[slackTodo.who] && slackTodo.who !== "all") slackTodo.who = "all";
+  const groups = groupSlackTodos(items, { today: todayIso(), me, who: slackTodo.who });
+  const tabs = counts.others
+    ? `<div class="dod-windows sl-who" role="group" aria-label="Whose">${[["all", "All"], ["mine", "Yours"], ["others", "With others"]]
+        .map(([id, l]) => `<button type="button" class="ghost dod-window${slackTodo.who === id ? " on" : ""}" data-sl-who="${id}" aria-pressed="${slackTodo.who === id}">${esc(l)} <span class="meta">${esc(counts[id])}</span></button>`)
+        .join("")}</div>`
+    : "";
+  const body = groups
+    .map((g) => `<p class="sl-group sl-group-${g.id}"><b>${esc(g.label)}</b> <span class="mt-n">${esc(g.items.length)}</span>${g.hint ? ` <span class="meta">${esc(g.hint)}</span>` : ""}</p>
+      <div class="mt-list">${g.items.map(slackRow).join("")}</div>`)
+    .join("");
   return `<div class="mv-sec"><span>${esc(title)} ${items.length ? `<span class="mt-n">${items.length}</span>` : ""}</span><span class="meta">${esc(sub)}</span></div>
-    ${items.length ? `<div class="mt-list">${items.map(slackRow).join("")}</div>` : ""}
+    ${tabs}${body}
     ${notes.map((n) => `<p class="meta sl-note">${esc(n)}</p>`).join("")}`;
 }
+
+/** "added 12 days ago" on a list row older than a day: how long it has been open. */
+function slackAge(i) {
+  if (!i.at) return "";
+  const days = isoDaysBetween(String(i.at).slice(0, 10), todayIso());
+  return days >= 2 ? `added ${days} days ago` : "";
+}
+
+document.addEventListener("click", (event) => {
+  const b = event.target.closest("[data-sl-who]");
+  if (!b) return;
+  slackTodo.who = b.dataset.slWho;
+  slackRedraw();
+});
+
+// → Tomorrow / → Mon: set the row's due date in Slack in one click.
+document.addEventListener("click", async (event) => {
+  const b = event.target.closest("[data-sl-quick]");
+  if (!b) return;
+  const row = b.closest(".sl-row");
+  b.disabled = true;
+  try {
+    await slackPost({ edit: { key: b.dataset.slKey, action: "due", value: b.dataset.slQuick } });
+    const item = (slackTodo.data?.lists ?? []).find((i) => i.key === b.dataset.slKey);
+    if (item) item.due = b.dataset.slQuick;
+    slackRedraw();
+  } catch (err) {
+    b.disabled = false;
+    const m = row?.querySelector(".sl-meta");
+    if (m) m.textContent = `Not moved: ${err.message}`;
+    else alert(`Not moved: ${err.message}`);
+  }
+});
 document.addEventListener("click", async (event) => {
   const b = event.target.closest("[data-sl-done]");
   if (!b) return;

@@ -2008,3 +2008,10 @@ main { padding-bottom: 88px; }
 .q-rockfix { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .q-rockfix select { max-width: 220px; }
 .q-rockfix .rock-fix-msg:empty { display: none; }
+
+/* Slack to-dos by when (Alex, 2026-12-08) */
+.sl-who { margin: 6px 0 4px; }
+.sl-group { margin: 12px 0 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sl-group-overdue b { color: var(--red); }
+.sl-group-checkin b { color: var(--amber-ink); }
+.sl-quick { white-space: nowrap; }
