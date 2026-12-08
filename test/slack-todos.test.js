@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { slackTodos, completeReminder, todoKey } from "../src/collectors/slack-todos.js";
+import { slackTodos, completeReminder, todoKey, linksOf, listRowUrl } from "../src/collectors/slack-todos.js";
 
 const config = { system: { http: { maxAttempts: 1 } } };
 const now = new Date("2026-11-18T15:00:00Z"); // a Wednesday
@@ -79,4 +79,28 @@ test("Slack's To-dos tab is not asked for (Slack refuses app tokens): no saved.l
   assert.ok(!calls.some((c) => c.method === "saved.list"));
   assert.ok(!/To-dos|not_allowed_token_type/.test(out.notes.join(" ")));
   assert.equal(out.reminders.length, 1);
+});
+
+test("a list row links to itself in Slack, the way Copy link does; no workspace, no guessed link", async () => {
+  const { fetchImpl } = slack();
+  const withWorkspace = async (url, init) => {
+    if (new URL(url).pathname.endsWith("/auth.test")) {
+      return new Response(JSON.stringify({ ok: true, user_id: "UALEX", url: "https://firstday.slack.com/", team_id: "T0TEAM" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return fetchImpl(url, init);
+  };
+  const cfg = { ...config, system: { ...config.system, slack: { todoLists: ["F0LIST1"] } } };
+  const out = await slackTodos({ config: cfg, env: { SLACK_USER_TOKEN: "xoxp-1" }, fetchImpl: withWorkspace, now });
+  assert.equal(out.lists[0].url, "https://firstday.slack.com/lists/T0TEAM/F0LIST1?record_id=Rec1");
+  const bare = await slackTodos({ config: cfg, env: { SLACK_USER_TOKEN: "xoxp-1" }, fetchImpl, now });
+  assert.equal(bare.lists[0].url, null);
+  assert.equal(listRowUrl({ workspaceUrl: "https://w.slack.com", teamId: "T1", listId: "F1" }), "https://w.slack.com/lists/T1/F1");
+});
+
+test("links in a row keep where they point, labelled or bare", () => {
+  assert.deepEqual(linksOf("<https://app.clickup.com/t/18042115/X-1|read for your testing> and <https://a.b/c> and <https://a.b/c>"), [
+    { url: "https://app.clickup.com/t/18042115/X-1", label: "read for your testing" },
+    { url: "https://a.b/c", label: null },
+  ]);
+  assert.deepEqual(linksOf("no links"), []);
 });

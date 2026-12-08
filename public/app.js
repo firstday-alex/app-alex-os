@@ -7421,7 +7421,7 @@ function pointsXf(xf) {
     const late = i.due && i.due < todayIso();
     return tpRow(
       n,
-      esc(oneLine(i.text, 110)),
+      tpLink(oneLine(i.text, 110), i.url),
       "",
       [esc(i.owner ? String(i.owner).split(/\s+/)[0] : "no assignee"), i.due ? `${late ? "was due" : "due"} ${esc(slDate(i.due))}` : "no due date"].join(" · "),
       `<button type="button" class="sm ghost dw-check" data-sl-complete="${esc(i.key)}" title="Ticks it done in your Slack List. Full detail has the other actions.">Complete</button>`,
@@ -8339,7 +8339,7 @@ function slackRow(i) {
   const open = slackTodo.open?.key === i.key ? slackTodo.open.what : null;
   return `<div class="sl-row sl-${i.kind}">
       <span class="sl-kind">${esc(label)}</span>
-      <span class="sl-text" title="${esc(i.text)}">${esc(i.text)}</span>
+      <span class="sl-text">${slackTextHtml(i)}</span>
       <span class="sl-meta">${esc(meta)}</span>
       <span class="q-acts sl-acts">
         ${i.url ? `<a class="ql" href="${esc(i.url)}" target="_blank" rel="noreferrer">Open in Slack ↗</a>` : ""}
@@ -8347,6 +8347,39 @@ function slackRow(i) {
       </span>
       ${open ? `<div class="sl-panel">${slackPanel(i, open)}</div>` : ""}
     </div>`;
+}
+
+/* A row's full text with its links clickable (Alex, 2026-12-08: "i can't read this full
+   title"). A bare address in the text becomes a link showing its host and path; a link
+   Slack shows by its label is kept as that label, linked. */
+const URL_IN_TEXT = /https?:\/\/[^\s<>"]+/g;
+function shortUrl(u) {
+  try {
+    const x = new URL(u);
+    const path = x.pathname.length > 28 ? `${x.pathname.slice(0, 28)}…` : x.pathname;
+    return `${x.host}${path === "/" ? "" : path}`;
+  } catch {
+    return u;
+  }
+}
+function slackTextHtml(i) {
+  const text = String(i.text ?? "");
+  let html = "";
+  let at = 0;
+  for (const m of text.matchAll(URL_IN_TEXT)) {
+    html += esc(text.slice(at, m.index)) + `<a href="${esc(m[0])}" target="_blank" rel="noreferrer">${esc(shortUrl(m[0]))}</a>`;
+    at = m.index + m[0].length;
+  }
+  html += esc(text.slice(at));
+  // Labelled links: the label is in the text, the address is not. Link each label once.
+  for (const l of i.links ?? []) {
+    if (!l.label || text.includes(l.url)) continue;
+    const label = esc(l.label);
+    const idx = html.indexOf(label);
+    if (idx >= 0 && !html.slice(0, idx).endsWith(">")) html = `${html.slice(0, idx)}<a href="${esc(l.url)}" target="_blank" rel="noreferrer">${label}</a>${html.slice(idx + label.length)}`;
+    else html += ` <a class="sl-link" href="${esc(l.url)}" target="_blank" rel="noreferrer">${esc(shortUrl(l.url))} ↗</a>`;
+  }
+  return html;
 }
 
 /** The small editor under a list row for one quick action. */

@@ -73,6 +73,30 @@ function plainText(text, nameOf) {
     .slice(0, 400);
 }
 
+/**
+ * The links in a Slack message's raw text, so the dashboard can make them clickable:
+ * plainText keeps a labelled link's label only ("read for your testing"), which loses where
+ * it points.
+ */
+export function linksOf(text) {
+  const out = [];
+  for (const m of String(text ?? "").matchAll(/<(https?:[^|>]+)(?:\|([^>]+))?>/g)) {
+    if (!out.some((l) => l.url === m[1])) out.push({ url: m[1], label: m[2] ?? null });
+  }
+  return out.slice(0, 5);
+}
+
+/**
+ * A Slack List row's own link, the one Slack's "Copy link" gives:
+ * https://<workspace>.slack.com/lists/<team>/<list>?record_id=<row>. Null without the
+ * workspace URL or team from auth.test, rather than a guessed address.
+ */
+export function listRowUrl({ workspaceUrl, teamId, listId, rowId }) {
+  if (!workspaceUrl || !teamId || !listId) return null;
+  const base = `${String(workspaceUrl).replace(/\/+$/, "")}/lists/${encodeURIComponent(teamId)}/${encodeURIComponent(listId)}`;
+  return rowId ? `${base}?record_id=${encodeURIComponent(rowId)}` : base;
+}
+
 export async function slackTodos({ config, env = process.env, logger, fetchImpl, now = new Date(), done = new Set() }) {
   const token = env.SLACK_USER_TOKEN;
   if (!token) throw new SlackTodoError("SLACK_USER_TOKEN is not set.", 500);
@@ -120,6 +144,7 @@ export async function slackTodos({ config, env = process.env, logger, fetchImpl,
         kind: "reminder",
         reminderId: r.id, // handed to the page so Done can complete it; never stored
         text: plainText(r.text, nameOf),
+        links: linksOf(r.text),
         at: r.time ? new Date(r.time * 1000).toISOString() : null,
         recurring: Boolean(r.recurring),
         url: null,
@@ -142,6 +167,7 @@ export async function slackTodos({ config, env = process.env, logger, fetchImpl,
       kind: "saved",
       from: nameOf(i.message.user) ?? "Someone",
       text: plainText(i.message.text, nameOf),
+      links: linksOf(i.message.text),
       at: i.date_create ? new Date(i.date_create * 1000).toISOString() : null,
       url: i.message.permalink ?? null,
     }));
@@ -175,11 +201,13 @@ export async function slackTodos({ config, env = process.env, logger, fetchImpl,
           kind: "list",
           list: String(title).slice(0, 60),
           text: plainText(textField.text, nameOf),
+          links: linksOf(textField.text),
           due,
           checkIn,
           owner: who ? nameOf(who) : null,
           at: it.date_created ? new Date(it.date_created * 1000).toISOString() : null,
-          url: null,
+          // The row in Slack (Alex, 2026-12-08: "how do i open the link to the slack to do?").
+          url: listRowUrl({ workspaceUrl: me.url, teamId: me.team_id, listId, rowId: it.id }),
         });
       }
     } catch (err) {
