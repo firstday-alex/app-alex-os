@@ -148,6 +148,15 @@ export function workingDaysBetween(fromKey, toKey, workingWeekdays = [1, 2, 3, 4
   return count;
 }
 
+/**
+ * A day counter: working days from one moment to another, by their dates in `timeZone`
+ * (Alex, 2026-12-08: stuck-ticket counts "lets make it working days"). Friday to Monday is 1.
+ * Returns (fromMs, toMs) => days.
+ */
+export function workingDayCounter({ timeZone = DEFAULT_TZ, workingWeekdays = [1, 2, 3, 4, 5] } = {}) {
+  return (fromMs, toMs) => workingDaysBetween(dateKey(new Date(fromMs), timeZone), dateKey(new Date(toMs), timeZone), workingWeekdays);
+}
+
 /** The working day `n` working days after `key`. Friday plus 1 is Monday. */
 export function addWorkingDays(key, n, workingWeekdays = [1, 2, 3, 4, 5]) {
   let cursor = key;

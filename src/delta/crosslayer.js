@@ -259,7 +259,7 @@ export function crossLayerCheck({ clickupDelta, leadership, config, dateKey }) {
       rule: "crosslayer.rock_work_stalled",
       severity: "attention",
       subject: { type: "priority", id: `${item.id}:stalled`, label: item.title },
-      message: `"${item.title}" ${onTrack ? "is marked On Track, but" : "has"} none of its ${tickets.length === 1 ? "1 open ticket has" : `${tickets.length} open tickets have`} moved in ${freshest.idleDays} days. The most recent was "${freshest.name}".`,
+      message: `"${item.title}" ${onTrack ? "is marked On Track, but" : "has"} none of its ${tickets.length === 1 ? "1 open ticket has" : `${tickets.length} open tickets have`} moved in ${freshest.idleDays} working days. The most recent was "${freshest.name}".`,
       values: {
         status: item.status ?? null,
         owner: item.owner?.name ?? null,

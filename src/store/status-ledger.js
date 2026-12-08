@@ -26,6 +26,9 @@
 
 const DOC_KEY = "status-ledger/index.json";
 const DAY_MS = 86_400_000;
+/** Whole calendar days between two moments: the default counter. The readout passes a
+ * working-day counter (src/lib/time.js workingDayCounter). */
+const calendarDays = (fromMs, toMs) => Math.floor((toMs - fromMs) / DAY_MS);
 
 const num = (v) => {
   const n = Number(v);
@@ -186,12 +189,10 @@ export class StatusLedger {
  * Returns null rather than zero when there is nothing on file: an untracked ticket is
  * unknown, and rendering unknown as "0 days in status" would read as "just moved".
  */
-export function statusAge(entry, now = new Date()) {
+export function statusAge(entry, now = new Date(), { count = calendarDays } = {}) {
   if (!entry || !num(entry.since)) return null;
-  const days = Math.floor((now.getTime() - entry.since) / DAY_MS);
-  const ceilingDays = num(entry.createdAt)
-    ? Math.floor((now.getTime() - entry.createdAt) / DAY_MS)
-    : null;
+  const days = count(entry.since, now.getTime());
+  const ceilingDays = num(entry.createdAt) ? count(entry.createdAt, now.getTime()) : null;
 
   return {
     days: Math.max(0, days),
@@ -264,12 +265,12 @@ function oldestFirstObserved(entries) {
  * `bound` is true when the ticket was already there the day watching began: then it has
  * been in the sprint at least this long, and the dashboard shows "≥".
  */
-export function sprintAge(entry, startedAt, now = new Date()) {
+export function sprintAge(entry, startedAt, now = new Date(), { count = calendarDays } = {}) {
   const first = num(entry?.firstObserved);
   if (!first) return null;
   const start = num(startedAt);
   return {
-    days: Math.max(0, Math.floor((now.getTime() - first) / DAY_MS)),
+    days: Math.max(0, count(first, now.getTime())),
     since: new Date(first).toISOString(),
     bound: start != null && first - start < DAY_MS,
   };

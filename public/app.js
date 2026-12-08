@@ -468,7 +468,7 @@ function latestCommentsHtml(flag) {
 function stuckList(flags) {
   const list = stuckTickets(flags, state.flagCtx?.tasks ?? new Map());
   if (!list.length) return `<p class="sub q-empty">No stuck tickets.</p>`;
-  return `<p class="q-label q-tier q-tier-high">Stuck tickets <span class="q-tier-n">${esc(list.length)}</span> <span class="meta">worst first: longest in one status, then longest untouched. All counts are calendar days, weekends included.</span></p>
+  return `<p class="q-label q-tier q-tier-high">Stuck tickets <span class="q-tier-n">${esc(list.length)}</span> <span class="meta">worst first: longest in one status, then longest untouched. All counts are working days (Mon–Fri).</span></p>
     <div class="q-list q-stuck-list">${list.map(stuckCard).join("")}</div>`;
 }
 
@@ -481,8 +481,8 @@ function stuckCard(s) {
   const inStatus = s.daysInStatus == null ? "?" : `${s.exact ? "" : "≥"}${s.daysInStatus}`;
   const over = s.limit != null && s.daysInStatus != null && s.daysInStatus > s.limit;
   const why = [
-    s.pastLimit && s.limit != null ? `past the ${s.limit} day mark for ${s.status ?? "this status"}` : "",
-    s.untouched && s.idleDays != null ? `nothing has touched it for ${plural(s.idleDays, "day", "days")}` : "",
+    s.pastLimit && s.limit != null ? `past the ${s.limit} working day mark for ${s.status ?? "this status"}` : "",
+    s.untouched && s.idleDays != null ? `nothing has touched it for ${plural(s.idleDays, "working day", "working days")}` : "",
   ].filter(Boolean).join(" · ");
   const meta = [s.assignees.join(", ") || "Nobody assigned", why, t ? triageShort(t) : ""].filter(Boolean).join(" · ");
   return `<div class="flag q-row q-stuck sev-${esc(flag.severity)}"${t ? " data-triaged" : ""} data-flag="${esc(flag.id)}" data-key="${esc(keyOf(flag))}" data-layer="${esc(flag.layer)}"${siblings ? ` data-siblings="${esc(siblings)}"` : ""}>

@@ -156,7 +156,7 @@ export function rockCourse({ rocks = [], tasks = [], history = [], plan = [], da
 
     /* ---- work ---- */
     if (open.length && !moving.length && freshest && freshest.idleDays >= o.stalledAfterDays && !doneRecently.length) {
-      add("drift", "work_stalled", `none of its ${plural(open.length, "open ticket has", "open tickets have")} moved in ${freshest.idleDays} days (most recent: ${quote(freshest.name, 50)})`, "ask the owner what is blocking it");
+      add("drift", "work_stalled", `none of its ${plural(open.length, "open ticket has", "open tickets have")} moved in ${freshest.idleDays} working days (most recent: ${quote(freshest.name, 50)})`, "ask the owner what is blocking it");
     }
     if (!open.length && swingIdsOf(rock).length && (current.length || milestones.some((m) => m.month > month && !m.done))) {
       add("off", "no_work", "no open ticket on the sprint or in the backlog, with milestones still to deliver", "plan the next tickets for it, or decide the milestones are not happening this quarter");

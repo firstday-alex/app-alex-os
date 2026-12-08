@@ -309,7 +309,7 @@ test("an On Track rock whose open tickets have all stopped moving is flagged, na
   const flag = result.flags.find((f) => f.rule === "crosslayer.rock_work_stalled");
   assert.ok(flag);
   assert.equal(flag.subject.label, "Subscription upsell");
-  assert.equal(flag.message, '"Subscription upsell" is marked On Track, but none of its 2 open tickets have moved in 9 days. The most recent was "Upsell copy".');
+  assert.equal(flag.message, '"Subscription upsell" is marked On Track, but none of its 2 open tickets have moved in 7 working days. The most recent was "Upsell copy".');
 });
 
 test("one ticket touched this week is enough to keep a rock off the stalled list", () => {

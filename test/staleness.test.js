@@ -223,3 +223,22 @@ test("a ledger from before startedAt takes its oldest first sighting as the star
   assert.equal(doc.startedAt, old);
   assert.equal(sprintAge(doc.entries.t1, doc.startedAt, new Date("2026-12-08T13:00:00Z")).bound, true);
 });
+
+test("ticket ages count working days: a weekend adds nothing (Alex, 2026-12-08)", async () => {
+  const { workingDayCounter } = await import("../src/lib/time.js");
+  const { classifyMovement } = await import("../src/delta/clickup-delta.js");
+  const count = workingDayCounter({ timeZone: "America/Chicago", workingWeekdays: [1, 2, 3, 4, 5] });
+  const fri = Date.parse("2026-12-04T16:00:00Z");
+  const mon = Date.parse("2026-12-07T16:00:00Z");
+  const nextMon = Date.parse("2026-12-14T16:00:00Z");
+  assert.equal(count(fri, mon), 1, "Friday to Monday is one working day");
+  assert.equal(count(fri, nextMon), 6);
+  const entry = { since: fri, exact: true, firstObserved: fri, createdAt: fri };
+  assert.equal(statusAge(entry, new Date(nextMon), { count }).days, 6);
+  assert.equal(statusAge(entry, new Date(nextMon)).days, 10, "calendar days stay the default");
+  assert.equal(sprintAge(entry, fri - 5 * 86400000, new Date(nextMon), { count }).days, 6);
+  // Untouched since Friday, seen Monday: 1 working day, so not yet stalled at 3.
+  const m = classifyMovement({ bucket: "inProgress", status: "in progress", dateUpdated: fri, assignees: [] }, { bucket: "inProgress", status: "in progress", dateUpdated: fri, assignees: [] }, { stalledAfterDays: 3, now: mon, count });
+  assert.equal(m.idleDays, 1);
+  assert.notEqual(m.signal, "stalled");
+});

@@ -7,6 +7,7 @@
 // than just a list of changed fields.
 
 import { statusAge, sprintAge, isStale, stalenessThreshold } from "../store/status-ledger.js";
+import { workingDayCounter } from "../lib/time.js";
 
 const DAY_MS = 86400000;
 
@@ -35,7 +36,7 @@ function label(users) {
  * idle    - Not Started and nothing has touched it. Expected early in a sprint, worth
  *           noticing late in one.
  */
-export function classifyMovement(current, before, { stalledAfterDays = 3, now = Date.now() } = {}) {
+export function classifyMovement(current, before, { stalledAfterDays = 3, now = Date.now(), count = null } = {}) {
   const statusChanged = Boolean(before) && current.status !== before.status;
   const commentsGrew =
     typeof current.commentCount === "number" &&
@@ -45,7 +46,7 @@ export function classifyMovement(current, before, { stalledAfterDays = 3, now = 
   const updatedMoved = Boolean(before) && (current.dateUpdated ?? 0) > (before.dateUpdated ?? 0);
 
   const touched = statusChanged || commentsGrew || assigneesChanged || updatedMoved;
-  const idleDays = current.dateUpdated ? Math.floor((now - current.dateUpdated) / DAY_MS) : null;
+  const idleDays = current.dateUpdated ? (count ? count(current.dateUpdated, now) : Math.floor((now - current.dateUpdated) / DAY_MS)) : null;
 
   let signal;
   if (statusChanged) signal = "moving";
@@ -67,6 +68,9 @@ export function classifyMovement(current, before, { stalledAfterDays = 3, now = 
  */
 export function clickupDelta(baseline, current, { config, now = Date.now(), comments = null, statusLedger = null } = {}) {
   const stalledAfterDays = config?.clickup?.rules?.stalledAfterDays ?? 3;
+  // Ticket ages are working days: days in status, in sprint, untouched, and the limits they
+  // are held to (Alex, 2026-12-08: "lets make it working days").
+  const count = workingDayCounter({ timeZone: config?.system?.timezone, workingWeekdays: config?.system?.schedule?.workingWeekdays });
   const beforeById = new Map((baseline?.items ?? []).map((t) => [t.id, t]));
   const currentById = new Map((current?.items ?? []).map((t) => [t.id, t]));
 
@@ -85,11 +89,11 @@ export function clickupDelta(baseline, current, { config, now = Date.now(), comm
 
   for (const task of current?.items ?? []) {
     const before = beforeById.get(task.id) ?? null;
-    const movement = classifyMovement(task, before, { stalledAfterDays, now });
+    const movement = classifyMovement(task, before, { stalledAfterDays, now, count });
 
     // How long it has sat where it is, which is a different question from whether it
     // moved since yesterday. A ticket can be "waiting" every single day for a month.
-    const age = statusAge(statusLedger?.entries?.[String(task.id)], new Date(now));
+    const age = statusAge(statusLedger?.entries?.[String(task.id)], new Date(now), { count });
     const stale = isStale(task, age, config);
 
     const entry = {
@@ -98,7 +102,7 @@ export function clickupDelta(baseline, current, { config, now = Date.now(), comm
       ...movement,
       statusAge: age,
       // Days since it came into the sprint (in To Do), for Stuck tickets.
-      sprintAge: sprintAge(statusLedger?.entries?.[String(task.id)], statusLedger?.startedAt, new Date(now)),
+      sprintAge: sprintAge(statusLedger?.entries?.[String(task.id)], statusLedger?.startedAt, new Date(now), { count }),
       stale,
       // Carried so the dashboard can show a healthy ticket's limit too. It has the
       // delta but not config.

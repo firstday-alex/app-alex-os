@@ -76,7 +76,7 @@ test("stalled work and slipped plan items make a rock drift: a P2 with every rea
   });
   assert.equal(out.rocks[0].course, "drift");
   assert.equal(out.flags[0].severity, "attention");
-  assert.match(out.flags[0].message, /none of its 1 open ticket has moved in 9 days.*1 planned item from earlier weeks not done: "Ship the upsell copy"/);
+  assert.match(out.flags[0].message, /none of its 1 open ticket has moved in 9 working days.*1 planned item from earlier weeks not done: "Ship the upsell copy"/);
   // A ticket finished in the last week means the rock is moving after all.
   const moving = rockCourse({
     rocks: [rock({ milestones: [] })],
