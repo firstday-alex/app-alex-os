@@ -7,7 +7,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { StatusLedger, statusAge, isStale, stalenessThreshold } from "../src/store/status-ledger.js";
+import { StatusLedger, statusAge, sprintAge, isStale, stalenessThreshold } from "../src/store/status-ledger.js";
 
 const DAY = 86_400_000;
 
@@ -194,4 +194,32 @@ test("a backfill with no stored snapshots says so rather than inventing a clock"
   const ledger = new StatusLedger(backend());
   const result = await ledger.backfill({ async readIndex() { return { officialByDate: {} }; } }, new Date());
   assert.equal(result.rebuilt, false);
+});
+
+test("days in sprint run from the first sighting on Current Sprint, across status changes", async () => {
+  const ledger = new StatusLedger(backend());
+  const day1 = new Date("2026-12-01T14:00:00Z");
+  // Watching begins: t1 is already in the sprint, so its days there are a floor.
+  await ledger.update([ticket({ id: "t1" })], day1);
+  // t2 is added to the sprint in To Do two days later, then moves to in progress.
+  const day3 = new Date(day1.getTime() + 2 * DAY);
+  await ledger.update([ticket({ id: "t1" }), ticket({ id: "t2", status: "to do", bucket: "notStarted" })], day3);
+  const day5 = new Date(day1.getTime() + 4 * DAY);
+  const doc = await ledger.update([ticket({ id: "t1" }), ticket({ id: "t2" })], day5);
+
+  const now = new Date(day1.getTime() + 7 * DAY);
+  assert.deepEqual(sprintAge(doc.entries.t1, doc.startedAt, now), { days: 7, since: day1.toISOString(), bound: true });
+  const t2 = sprintAge(doc.entries.t2, doc.startedAt, now);
+  assert.equal(t2.days, 5, "counted from joining the sprint, not from moving to in progress");
+  assert.equal(t2.bound, false);
+  assert.equal(sprintAge(undefined, doc.startedAt, now), null);
+});
+
+test("a ledger from before startedAt takes its oldest first sighting as the start", async () => {
+  const b = backend();
+  const old = Date.parse("2026-11-01T13:00:00Z");
+  await b.set("status-ledger/index.json", { version: 3, updatedAt: null, entries: { t1: { status: "in-progress", since: old, exact: false, firstObserved: old } } });
+  const doc = await new StatusLedger(b).update([ticket({ id: "t1" })], new Date("2026-12-08T13:00:00Z"));
+  assert.equal(doc.startedAt, old);
+  assert.equal(sprintAge(doc.entries.t1, doc.startedAt, new Date("2026-12-08T13:00:00Z")).bound, true);
 });

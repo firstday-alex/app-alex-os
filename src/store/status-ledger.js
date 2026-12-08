@@ -114,6 +114,11 @@ export class StatusLedger {
     const next = {
       version: (doc.version ?? 0) + 1,
       updatedAt: new Date(nowMs).toISOString(),
+      // When watching began. A ticket first seen then was already in the sprint, so its
+      // days in the sprint are a floor. A ledger from before this field takes its oldest
+      // first sighting, which can only make a floor of a number that was exact, never the
+      // other way round.
+      startedAt: doc.startedAt ?? oldestFirstObserved(doc.entries) ?? nowMs,
       entries,
     };
 
@@ -151,7 +156,7 @@ export class StatusLedger {
 
     // Start clean: replaying onto an existing ledger would read every replayed day as a
     // fresh transition and date everything to today.
-    await this.backend.set(DOC_KEY, { version: 0, updatedAt: null, entries: {} });
+    await this.backend.set(DOC_KEY, { version: 0, updatedAt: null, startedAt: null, entries: {} });
 
     let folded = 0;
     for (const [dateKey, key] of dated) {
@@ -242,5 +247,30 @@ export function isStale(item, age, config) {
     days: age.days,
     exact: age.exact,
     over: age.days - threshold,
+  };
+}
+
+function oldestFirstObserved(entries) {
+  const seen = Object.values(entries ?? {}).map((e) => num(e?.firstObserved)).filter(Boolean);
+  return seen.length ? Math.min(...seen) : null;
+}
+
+/**
+ * Days since a ticket came into the sprint: the first time this system saw it on the
+ * Current Sprint list, which is when it went into To Do (Alex, 2026-12-08: "days since
+ * ticket was added to sprint Current Sprint and went into the status To Do"). The ledger
+ * keeps that first sighting across every status change.
+ *
+ * `bound` is true when the ticket was already there the day watching began: then it has
+ * been in the sprint at least this long, and the dashboard shows "≥".
+ */
+export function sprintAge(entry, startedAt, now = new Date()) {
+  const first = num(entry?.firstObserved);
+  if (!first) return null;
+  const start = num(startedAt);
+  return {
+    days: Math.max(0, Math.floor((now.getTime() - first) / DAY_MS)),
+    since: new Date(first).toISOString(),
+    bound: start != null && first - start < DAY_MS,
   };
 }

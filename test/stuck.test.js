@@ -11,7 +11,7 @@ const stale = (id) => ({ id: `clickup.stale_in_status:${id}`, rule: "clickup.sta
 const stalled = (id) => ({ id: `clickup.stalled:${id}`, rule: "clickup.stalled", severity: "attention", layer: 2, subject: { type: "task", id }, values: { idleDays: 3 } });
 const task = (id, inStatus, idle, open, extra = {}) => [
   id,
-  { id, name: `T${id}`, url: `https://x/${id}`, status: "in progress", assignees: [{ username: "Blake Tucker" }], statusAge: { days: inStatus, exact: true }, idleDays: idle, dateCreated: now - open * DAY, staleThresholdDays: 7, ...extra },
+  { id, name: `T${id}`, url: `https://x/${id}`, status: "in progress", assignees: [{ username: "Blake Tucker" }], statusAge: { days: inStatus, exact: true }, idleDays: idle, sprintAge: { days: open, bound: false }, dateCreated: now - 400 * DAY, staleThresholdDays: 7, ...extra },
 ];
 
 test("a ticket caught by both checks is one card, carrying both flags, the stale one leading", () => {
@@ -21,7 +21,9 @@ test("a ticket caught by both checks is one card, carrying both flags, the stale
   assert.equal(card.flags.length, 2);
   assert.equal(card.primary.rule, "clickup.stale_in_status");
   assert.equal(card.daysInStatus, 13);
-  assert.equal(card.daysOpen, 26);
+  // Days in the sprint, not since the ticket was created 400 days ago.
+  assert.equal(card.daysInSprint, 26);
+  assert.equal(card.sprintBound, false);
   assert.equal(card.idleDays, 3);
   assert.equal(card.limit, 7);
   assert.equal(card.pastLimit, true);
@@ -29,7 +31,7 @@ test("a ticket caught by both checks is one card, carrying both flags, the stale
   assert.equal(stuckCount([stalled("1"), stale("1"), stalled("2"), { id: "x", rule: "nextstep.idle" }]), 2);
 });
 
-test("worst first: days in status, then days untouched, then days open", () => {
+test("worst first: days in status, then days untouched, then days in sprint", () => {
   const tasks = new Map([task("a", 6, 1, 3), task("b", 13, 1, 4), task("c", 6, 4, 2), task("d", 6, 4, 40)]);
   const order = stuckTickets([stale("a"), stale("b"), stalled("c"), stalled("d")], tasks, now).map((c) => c.taskId);
   assert.deepEqual(order, ["b", "d", "c", "a"]);
@@ -41,5 +43,6 @@ test("a lower bound on time in status is kept as one, and a missing ticket still
   assert.equal(a.exact, false);
   assert.equal(b.name, "Gone");
   assert.equal(b.daysInStatus, null);
+  assert.equal(b.daysInSprint, null);
   assert.equal(b.idleDays, 3);
 });

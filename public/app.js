@@ -460,8 +460,9 @@ function latestCommentsHtml(flag) {
 
 /* Stuck tickets (Alex, 2026-12-08: "each card per ticket should make it super bold and lead
    with ... # of days open and # of days in status and rank by worst to least bad ... we
-   dont need to break out stale in status vs stalled"). A ticket caught by both checks is one
-   card; its buttons act on both flags (data-siblings). */
+   dont need to break out stale in status vs stalled"). Days open is days since it was added
+   to Current Sprint in To Do (Alex, 2026-12-08), shown as "days in sprint". A ticket caught
+   by both checks is one card; its buttons act on both flags (data-siblings). */
 function stuckList(flags) {
   const list = stuckTickets(flags, state.flagCtx?.tasks ?? new Map());
   if (!list.length) return `<p class="sub q-empty">No stuck tickets.</p>`;
@@ -485,7 +486,7 @@ function stuckCard(s) {
   return `<div class="flag q-row q-stuck sev-${esc(flag.severity)}"${t ? " data-triaged" : ""} data-flag="${esc(flag.id)}" data-key="${esc(keyOf(flag))}" data-layer="${esc(flag.layer)}"${siblings ? ` data-siblings="${esc(siblings)}"` : ""}>
       <div class="q-stuck-nums">
         ${num(inStatus, `days in ${s.status ?? "status"}`, over ? " q-stuck-over" : "")}
-        ${num(s.daysOpen ?? "?", "days open")}
+        ${num(s.daysInSprint == null ? "?" : `${s.sprintBound ? "≥" : ""}${s.daysInSprint}`, "days in sprint")}
         ${s.idleDays != null ? num(s.idleDays, "days untouched") : ""}
       </div>
       <div class="q-stuck-body">

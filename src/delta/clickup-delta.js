@@ -6,7 +6,7 @@
 // classifyMovement does, and it is the reason the delta carries a per-task signal rather
 // than just a list of changed fields.
 
-import { statusAge, isStale, stalenessThreshold } from "../store/status-ledger.js";
+import { statusAge, sprintAge, isStale, stalenessThreshold } from "../store/status-ledger.js";
 
 const DAY_MS = 86400000;
 
@@ -97,6 +97,8 @@ export function clickupDelta(baseline, current, { config, now = Date.now(), comm
       before: before ? { status: before.status, bucket: before.bucket } : null,
       ...movement,
       statusAge: age,
+      // Days since it came into the sprint (in To Do), for Stuck tickets.
+      sprintAge: sprintAge(statusLedger?.entries?.[String(task.id)], statusLedger?.startedAt, new Date(now)),
       stale,
       // Carried so the dashboard can show a healthy ticket's limit too. It has the
       // delta but not config.

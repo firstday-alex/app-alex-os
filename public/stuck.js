@@ -7,13 +7,12 @@
 //
 //   1. days in its current status, most first
 //   2. days nothing has touched it
-//   3. days since the ticket was created
+//   3. days since it came into the sprint (first seen on Current Sprint, in To Do)
 //
 // Plain code, shared with the tests. Nothing here reads the DOM.
 
 export const STUCK_RULES = new Set(["clickup.stale_in_status", "clickup.stalled"]);
 
-const DAY_MS = 86400000;
 const taskIdOf = (flag) => String(flag.subject?.id ?? String(flag.id ?? "").slice(String(flag.id ?? "").indexOf(":") + 1)).split(":")[0];
 
 /**
@@ -21,7 +20,7 @@ const taskIdOf = (flag) => String(flag.subject?.id ?? String(flag.id ?? "").slic
  * @param flags the stuck flags in view
  * @param tasks Map of task id -> task from the report (statusAge, idleDays, dateCreated, ...)
  * @param now ms
- * @returns [{ taskId, task, flags, primary, daysInStatus, exact, daysOpen, idleDays, limit, pastLimit }]
+ * @returns [{ taskId, task, flags, primary, daysInStatus, exact, daysInSprint, sprintBound, idleDays, limit, pastLimit }]
  */
 export function stuckTickets(flags, tasks = new Map(), now = Date.now()) {
   const byTask = new Map();
@@ -38,7 +37,9 @@ export function stuckTickets(flags, tasks = new Map(), now = Date.now()) {
     const stalled = list.find((f) => f.rule === "clickup.stalled") ?? null;
     const daysInStatus = task?.statusAge?.days ?? null;
     const idleDays = task?.idleDays ?? stalled?.values?.idleDays ?? null;
-    const daysOpen = task?.dateCreated ? Math.floor((now - task.dateCreated) / DAY_MS) : null;
+    // Days since it was added to Current Sprint and went into To Do (Alex, 2026-12-08), not
+    // since it was created: a ticket can sit in the backlog for months before a sprint.
+    const daysInSprint = task?.sprintAge?.days ?? null;
     const limit = task?.stale?.threshold ?? task?.staleThresholdDays ?? null;
     out.push({
       taskId,
@@ -52,7 +53,8 @@ export function stuckTickets(flags, tasks = new Map(), now = Date.now()) {
       assignees: (task?.assignees ?? []).map((u) => u.username).filter(Boolean),
       daysInStatus,
       exact: task?.statusAge ? Boolean(task.statusAge.exact) : true,
-      daysOpen,
+      daysInSprint,
+      sprintBound: Boolean(task?.sprintAge?.bound),
       idleDays,
       limit,
       pastLimit: Boolean(stale),
@@ -64,7 +66,7 @@ export function stuckTickets(flags, tasks = new Map(), now = Date.now()) {
     (a, b) =>
       n(b.daysInStatus) - n(a.daysInStatus) ||
       n(b.idleDays) - n(a.idleDays) ||
-      n(b.daysOpen) - n(a.daysOpen) ||
+      n(b.daysInSprint) - n(a.daysInSprint) ||
       a.name.localeCompare(b.name),
   );
 }
