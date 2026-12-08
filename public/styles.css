@@ -1979,3 +1979,26 @@ main { padding-bottom: 88px; }
 .act-person.act-green { border-left: 4px solid var(--green); }
 .act-why { margin: 6px 0 0; }
 .act-tally { display: flex; align-items: center; gap: 6px; }
+
+/* Your queue: the open tab named in the heading (Alex, 2026-12-08) */
+.q-kind-sep { margin: 0 8px; color: var(--muted); font-weight: 400; }
+.q-kind-pill { display: inline-block; padding: 2px 12px; border-radius: 999px; background: var(--green); color: #fff; font-size: 17px; vertical-align: 1px; }
+.q-kind-who { margin-left: 8px; font-size: 15px; color: var(--muted); font-weight: 600; }
+
+/* Stuck tickets: one card per ticket, numbers first */
+.flag.q-row.q-stuck:not(.sched-item) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "nums body acts" "note note note"; gap: 6px 16px; align-items: center; }
+.flag.q-row.q-stuck .q-stuck-nums { grid-area: nums; }
+.flag.q-row.q-stuck .q-stuck-body { grid-area: body; }
+.flag.q-row.q-stuck .q-acts { grid-area: acts; }
+.q-stuck-nums { display: flex; gap: 14px; }
+.q-stuck-num { display: flex; flex-direction: column; align-items: center; min-width: 58px; line-height: 1.1; }
+.q-stuck-num b { font-size: 26px; font-weight: 800; }
+.q-stuck-num span { font-size: 11px; color: var(--muted); text-align: center; }
+.q-stuck-num.q-stuck-over b { color: var(--red); }
+.q-stuck-body { min-width: 0; }
+.q-stuck-name { margin: 0 0 2px; font-weight: 700; font-size: 15px; }
+.q-stuck-name a { color: inherit; }
+.flag.q-row.q-stuck .q-comment { grid-area: note; }
+@media (max-width: 760px) {
+  .flag.q-row.q-stuck:not(.sched-item) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "nums" "body" "acts" "note"; }
+}

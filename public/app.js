@@ -5,6 +5,7 @@
 // away and the caller cannot wait for its result.
 
 import { groupByPerson, groupLine, YOU, NOBODY } from "./flag-groups.js";
+import { stuckTickets, stuckCount } from "./stuck.js";
 import { weekStartOf as qWeekStartOf, monthName as qMonthName, shortDay as qShortDay } from "./quarter.js";
 import { buildAgenda, agendaText } from "./workshop.js";
 import { kudosWeek, kudosPage, kudosFileName, addImages, taskIdOf, winKeyOf } from "./kudos.js";
@@ -457,6 +458,59 @@ function latestCommentsHtml(flag) {
     .join("");
 }
 
+/* Stuck tickets (Alex, 2026-12-08: "each card per ticket should make it super bold and lead
+   with ... # of days open and # of days in status and rank by worst to least bad ... we
+   dont need to break out stale in status vs stalled"). A ticket caught by both checks is one
+   card; its buttons act on both flags (data-siblings). */
+function stuckList(flags) {
+  const list = stuckTickets(flags, state.flagCtx?.tasks ?? new Map());
+  if (!list.length) return `<p class="sub q-empty">No stuck tickets.</p>`;
+  return `<p class="q-label q-tier q-tier-high">Stuck tickets <span class="q-tier-n">${esc(list.length)}</span> <span class="meta">worst first: longest in one status, then longest untouched</span></p>
+    <div class="q-list q-stuck-list">${list.map(stuckCard).join("")}</div>`;
+}
+
+function stuckCard(s) {
+  const flag = s.primary;
+  const t = triageOf(flag);
+  const comments = latestCommentsHtml(flag);
+  const siblings = s.flags.filter((x) => x !== flag).map((x) => x.id).join(",");
+  const num = (n, label, cls = "") => `<span class="q-stuck-num${cls}"><b>${esc(n)}</b><span>${esc(label)}</span></span>`;
+  const inStatus = s.daysInStatus == null ? "?" : `${s.exact ? "" : "≥"}${s.daysInStatus}`;
+  const over = s.limit != null && s.daysInStatus != null && s.daysInStatus > s.limit;
+  const why = [
+    s.pastLimit && s.limit != null ? `past the ${s.limit} day mark for ${s.status ?? "this status"}` : "",
+    s.untouched && s.idleDays != null ? `nothing has touched it for ${plural(s.idleDays, "day", "days")}` : "",
+  ].filter(Boolean).join(" · ");
+  const meta = [s.assignees.join(", ") || "Nobody assigned", why, t ? triageShort(t) : ""].filter(Boolean).join(" · ");
+  return `<div class="flag q-row q-stuck sev-${esc(flag.severity)}"${t ? " data-triaged" : ""} data-flag="${esc(flag.id)}" data-key="${esc(keyOf(flag))}" data-layer="${esc(flag.layer)}"${siblings ? ` data-siblings="${esc(siblings)}"` : ""}>
+      <div class="q-stuck-nums">
+        ${num(inStatus, `days in ${s.status ?? "status"}`, over ? " q-stuck-over" : "")}
+        ${num(s.daysOpen ?? "?", "days open")}
+        ${s.idleDays != null ? num(s.idleDays, "days untouched") : ""}
+      </div>
+      <div class="q-stuck-body">
+        <p class="q-stuck-name">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noreferrer">${esc(s.name)}</a>` : esc(s.name)}</p>
+        <p class="q-meta">${esc(meta)}</p>
+      </div>
+      <span class="q-acts">
+        ${t ? "" : `<button type="button" class="sm q-fixed" data-triage="done" title="Done. Comes back if it is still true in two days.">I fixed it</button>`}
+        ${comments ? `<button type="button" class="ghost sm" data-q-comment aria-expanded="false" title="The latest ClickUp comment on the ticket">Latest comment</button>` : ""}
+        ${t
+          ? `<button type="button" class="ghost sm" data-triage="clear">Bring back</button>`
+          : `${canNudge(flag) ? `<button type="button" class="ghost sm" data-q-nudge="${esc(flag.id)}" title="Draft a nudge to ${esc(nudgeTarget(flag))}, to copy or schedule in Slack">Nudge</button>` : ""}
+             <button type="button" class="ghost sm" data-triage="hide-today" title="Hide it for today. Back tomorrow if it is still true.">Dismiss</button>
+             <button type="button" class="ghost sm" data-triage="never" title="Never show this one again. Find it under Handled to bring it back.">Never show again</button>`}
+      </span>
+      ${comments ? `<div class="q-comment" hidden>${comments}</div>` : ""}
+    </div>`;
+}
+
+/** The other flags a merged card stands for, so its buttons act on all of them. */
+function siblingFlags(card) {
+  const ids = new Set(String(card?.dataset.siblings ?? "").split(",").filter(Boolean));
+  return ids.size ? (state.report?.flags ?? []).filter((f) => ids.has(f.id)) : [];
+}
+
 function queueRow(flag, { also = 0, who = null } = {}) {
   const ctx = flagContext(flag);
   const comments = latestCommentsHtml(flag);
@@ -569,7 +623,7 @@ const NUDGE_KINDS = {
 };
 const QUEUE_KINDS = [
   ["", "All"], ["reply", "Reply"], ["decide", "Decide"],
-  ["carried", "Carried over"], ["stalled", "No movement"], ["idle", "Nothing started"], ["unanswered", "Unanswered"], ["bounced", "Bounced back"], ["nudge-other", "Other nudges"],
+  ["carried", "Carried over"], ["stalled", "Stuck tickets"], ["idle", "Nothing started"], ["unanswered", "Unanswered"], ["bounced", "Bounced back"], ["nudge-other", "Other nudges"],
   ["due", "Due dates"], ["org", "Rock setup"], ["other", "Other"],
 ];
 const NUDGE_TABS = new Set(["carried", "stalled", "idle", "unanswered", "bounced", "nudge-other"]);
@@ -583,6 +637,11 @@ const actionKey = (f) => {
 };
 /** Whether a flag is in a kind filter; "nudge" means any nudge. */
 const kindMatches = (f, k) => !k || (k === "nudge" ? NUDGE_TABS.has(actionKey(f)) : actionKey(f) === k);
+/** A kind's count. Stuck tickets counts tickets: one caught by both stuck checks is one card. */
+const kindCount = (list, k) => {
+  const hits = list.filter((x) => kindMatches(x, k));
+  return k === "stalled" ? stuckCount(hits) : hits.length;
+};
 const QUEUE_VIEWS = [["open", "Open"], ["waiting", "Waiting"], ["parked", "Handled"]];
 /* kind null = not chosen yet: What needs you opens on a chooser of the kinds, each with its
    count, rather than straight on All (Alex, 2026-11-22: "instead of opening to all I'd
@@ -593,7 +652,7 @@ const KIND_HINT = {
   reply: "Questions only you can answer",
   decide: "Sprint calls to make",
   carried: "Tickets carried over from last sprint: cut, split or re-scope",
-  stalled: "Tickets stalled or stuck in one status",
+  stalled: "One card per ticket, worst first: days in its status, days open",
   idle: "People with nothing in progress but work waiting",
   unanswered: "Questions on tickets nobody has answered",
   bounced: "Sent back from QA or deploy",
@@ -606,7 +665,7 @@ const KIND_HINT = {
 function kindChooser(base) {
   const tone = (k) => (["reply"].includes(k) ? "high" : k === "decide" ? "decide" : NUDGE_TABS.has(k) ? "nudge" : k === "due" ? "due" : k === "org" ? "org" : "other");
   const cards = QUEUE_KINDS
-    .map(([k, l]) => [k, l, base.filter((x) => kindMatches(x, k)).length])
+    .map(([k, l]) => [k, l, kindCount(base, k)])
     .filter(([k, , n]) => k !== "" && n)
     .map(([k, l, n]) => `<button type="button" class="kc kc-${k === "" ? "all" : tone(k)}" data-qf-kind="${k}">
         <span class="kc-top"><b>${esc(l)}</b><span class="kc-n">${esc(n)}</span></span>
@@ -834,7 +893,7 @@ function renderTopThree(flags) {
   if (!$("q-body")) {
     host.innerHTML = `<div class="glass q-glass">
       <header class="q-header">
-        <div><h2>Your queue</h2><p class="mv-sub" id="q-sub"></p></div>
+        <div><h2>Your queue<span id="q-kind-name"></span></h2><p class="mv-sub" id="q-sub"></p></div>
         <div id="q-moved"></div>
         <div class="q-score" id="q-score"></div>
       </header>
@@ -858,7 +917,14 @@ function renderTopThree(flags) {
   queue.p1 = openPool.filter((x) => x.severity === "p1").length;
   const cleared = flags.filter((x) => triageOf(x)?.status === "done").length;
 
-  $("q-sub").textContent = f.view === "open"
+  // Which tab is open, said in the heading, so it is obvious below the nav (Alex, 2026-12-08).
+  const kindLabel = f.kind ? (f.kind === "nudge" ? "All nudges" : QUEUE_KINDS.find(([k]) => k === f.kind)?.[1] ?? f.kind) : "";
+  $("q-kind-name").innerHTML = kindLabel || f.person
+    ? `<span class="q-kind-sep">›</span><span class="q-kind-pill">${esc(kindLabel || "All")}</span>${f.person ? `<span class="q-kind-who">${esc(f.person)}</span>` : ""}`
+    : "";
+  $("q-sub").textContent = f.kind && KIND_HINT[f.kind] && f.view === "open"
+    ? `${KIND_HINT[f.kind]} · ${plural(kindCount(shownFlags, f.kind), "item", "items")}`
+    : f.view === "open"
     ? `${plural(openPool.length, "item", "items")} open${queue.p1 ? ` · ${queue.p1} P1` : ""}`
     : `${plural(pool.length, "item", "items")} ${f.view === "waiting" ? "waiting on someone" : "done, snoozed or hidden"}`;
   $("q-score").innerHTML = `<span class="q-big">${esc(openPool.length)}</span><span class="q-big-k">open</span>${cleared ? `<span class="q-cleared">✓ ${esc(cleared)} cleared</span>` : ""}`;
@@ -892,7 +958,7 @@ function renderTopThree(flags) {
   const kinds = f.kind === "nudge" ? [...QUEUE_KINDS.slice(0, 3), ["nudge", "All nudges"], ...QUEUE_KINDS.slice(3)] : QUEUE_KINDS;
   $("kindtabs").innerHTML = kinds
     .map(([k, l]) => {
-      const n = base.filter((x) => kindMatches(x, k)).length;
+      const n = kindCount(base, k);
       if (k && !n && f.kind !== k) return "";
       const tone = NUDGE_TABS.has(k) || k === "nudge" ? " nudge" : "";
       // All is the chooser now (Alex, 2026-11-22: "just replace the all state with that new state").
@@ -916,6 +982,12 @@ function renderTopThree(flags) {
     return;
   }
   const more = (n) => (n > 0 ? `<button type="button" class="link-btn q-all" data-q-more>${queue.all ? "Show fewer" : `Show all ${n}`}</button>` : "");
+
+  // Stuck tickets: one card per ticket, numbers first, worst first.
+  if (f.view === "open" && f.kind === "stalled") {
+    body.innerHTML = stuckList(shownFlags);
+    return;
+  }
 
   // Filtered, or a pile other than open: a flat list, newest decisions first as ranked.
   if (f.view !== "open" || queueFiltered()) {
@@ -2008,7 +2080,7 @@ function askClose(message) {
   });
 }
 
-function undoToast(flagId, key, layer, said = "Hidden for today.") {
+function undoToast(flagId, key, layer, said = "Hidden for today.", siblings = []) {
   document.getElementById("undo-toast")?.remove();
   const bar = document.createElement("div");
   bar.id = "undo-toast";
@@ -2017,6 +2089,7 @@ function undoToast(flagId, key, layer, said = "Hidden for today.") {
     bar.remove();
     const holder = document.createElement("div");
     Object.assign(holder.dataset, { flag: flagId, key, layer });
+    if (siblings.length) await saveTriageMany(siblings, { status: null });
     await saveTriage(holder, { status: null });
   });
   document.body.append(bar);
@@ -2367,12 +2440,23 @@ document.addEventListener("click", async (event) => {
   if (!card) return;
   const action = el.dataset.triage;
   el.closest("details.act-menu")?.removeAttribute("open");
+  // A Stuck tickets card stands for both stuck checks on its ticket: the same answer goes on each.
+  const siblings = siblingFlags(card);
+  const alsoSiblings = (payload) => (siblings.length ? saveTriageMany(siblings, payload) : null);
 
-  if (action === "done") return saveTriage(card, { status: "done" });
+  if (action === "done") {
+    await alsoSiblings({ status: "done" });
+    return saveTriage(card, { status: "done" });
+  }
+  if (action === "clear") {
+    await alsoSiblings({ status: null });
+    return saveTriage(card, { status: null });
+  }
   if (action === "never") {
     const { key, layer, flag } = card.dataset;
+    await alsoSiblings({ status: "dismissed", note: NEVER_NOTE });
     await saveTriage(card, { status: "dismissed", note: NEVER_NOTE });
-    return undoToast(flag, key, layer, "Won't show again.");
+    return undoToast(flag, key, layer, "Won't show again.", siblings);
   }
   if (action === "ask") {
     // Alex, 2026-11-20: an ambiguous × asks what is meant.
@@ -2389,12 +2473,12 @@ document.addEventListener("click", async (event) => {
   }
   if (action === "hide-today") {
     const { key, layer, flag } = card.dataset;
+    await alsoSiblings({ status: "snoozed", calendarDays: 1, note: "hidden for today" });
     await saveTriage(card, { status: "snoozed", calendarDays: 1, note: "hidden for today" });
-    return undoToast(flag, key, layer);
+    return undoToast(flag, key, layer, undefined, siblings);
   }
   if (action === "snooze") return saveTriage(card, { status: "snoozed", workingDays: Number(el.dataset.days) });
   if (action === "fix-toggle") return card.classList.toggle("open");
-  if (action === "clear") return saveTriage(card, { status: null });
   if (action === "waiting-open") return openPanel(card, "waiting");
   if (action === "dismiss-open") return openPanel(card, "dismiss");
   if (action === "nudge-open") return openPanel(card, "nudge");
