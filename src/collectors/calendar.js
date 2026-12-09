@@ -60,13 +60,44 @@ export async function readCalendar({ env = process.env, config, now = new Date()
   const keep = new Set(Object.values(days));
   const meetings = [];
   let solo = 0;
-  for (const ev of res.body?.items ?? []) {
+  // What was left out and why, so an empty page can say which (Alex, 2026-12-08: "it
+  // showing no meeting, but i have meetings").
+  const items = res.body?.items ?? [];
+  const leftOut = { cancelled: 0, allDay: 0, declined: 0, blocks: 0, otherDays: 0 };
+  let detailsHidden = 0;
+  for (const ev of items) {
+    if (ev.start?.dateTime && !keep.has(dateKey(new Date(ev.start.dateTime), timeZone))) {
+      leftOut.otherDays += 1;
+      continue;
+    }
+    // Free/busy only: Google sends the times and nothing else.
+    if (!ev.summary && !(ev.attendees ?? []).length && !ev.organizer?.email) detailsHidden += 1;
+    const why = whyLeftOut(ev, { calendarId });
+    if (why && why !== "solo") {
+      leftOut[why] += 1;
+      continue;
+    }
     const m = shapeMeeting(ev, { calendarId, roster, timeZone });
-    if (!m || !keep.has(m.dayKey)) continue;
+    if (!m) continue;
     if (m.solo) solo += 1;
     else meetings.push(m);
   }
-  return { configured: true, days, meetings, solo, timeZone, readAt: now.toISOString() };
+  logger?.info?.("meetings.read", { events: items.length, meetings: meetings.length, solo, detailsHidden, ...leftOut });
+  return { configured: true, days, meetings, solo, events: items.length, leftOut, detailsHidden, timeZone, readAt: now.toISOString() };
+}
+
+/** Why an event is not a meeting to prep: "cancelled", "allDay", "blocks" (focus, out of office), "declined", "solo", or null. */
+export function whyLeftOut(ev, { calendarId } = {}) {
+  if (!ev || ev.status === "cancelled") return "cancelled";
+  if (!ev.start?.dateTime) return "allDay";
+  if (["focusTime", "outOfOffice", "workingLocation"].includes(ev.eventType)) return "blocks";
+  const me = lower(calendarId);
+  const attendees = (ev.attendees ?? []).filter((a) => !a.resource);
+  const mine = attendees.find((a) => a.self || lower(a.email) === me);
+  const organizerIsMe = Boolean(ev.organizer?.self) || lower(ev.organizer?.email) === me;
+  if ((mine?.responseStatus ?? (organizerIsMe ? "accepted" : "needsAction")) === "declined") return "declined";
+  if (!attendees.some((a) => a !== mine && lower(a.email) !== me)) return "solo";
+  return null;
 }
 
 const lower = (s) => String(s ?? "").trim().toLowerCase();

@@ -100,3 +100,20 @@ test("Meetings is a top tab, badged by its page", async () => {
   assert.match(html, /data-group="meetings"/);
   assert.match(html, /id="view-meetings"/);
 });
+
+test("an empty page says what was left out: free/busy only is spotted", async () => {
+  const { readCalendar: read } = await import("../src/collectors/calendar.js");
+  const { clearGoogleTokenCache } = await import("../src/lib/google.js");
+  const { generateKeyPairSync } = await import("node:crypto");
+  clearGoogleTokenCache();
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const env = { GOOGLE_SERVICE_ACCOUNT_EMAIL: "sa@p.iam.gserviceaccount.com", GOOGLE_PRIVATE_KEY: privateKey.export({ type: "pkcs8", format: "pem" }), MEETINGS_CALENDAR_ID: ME };
+  const busy = (h) => ({ id: `b${h}`, status: "confirmed", start: { dateTime: `2026-12-09T${h}:00:00Z` }, end: { dateTime: `2026-12-09T${h}:30:00Z` } });
+  const fetchImpl = async (url) => new Response(JSON.stringify(url.includes("oauth2") ? { access_token: "t", expires_in: 3600 } : { items: [busy(15), busy(17), ev({ id: "x", attendees: [{ email: ME, responseStatus: "declined" }, { email: "b@firstday.com" }], organizer: { email: "b@firstday.com" } })] }), { status: 200 });
+  const r = await read({ env, config: { system: { timezone: "America/Chicago" } }, now: new Date("2026-12-08T20:00:00Z"), fetchImpl });
+  assert.equal(r.events, 3);
+  assert.equal(r.detailsHidden, 2);
+  assert.equal(r.solo, 2);
+  assert.equal(r.leftOut.declined, 1);
+  assert.equal(r.meetings.length, 0);
+});

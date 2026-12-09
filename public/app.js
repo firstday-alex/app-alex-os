@@ -9354,7 +9354,16 @@ function renderMeetings() {
     return `<details class="section"${open ? " open" : ""}><summary><h2>${esc(label)}, ${esc(fmtDay(key))}</h2><span class="sec-count">${esc(left)}</span></summary>
       ${list.length ? list.map(card).join("") : `<p class="sub">No meetings.</p>`}</details>`;
   };
-  root.innerHTML = `
+  const lo = d.leftOut ?? {};
+  const outBits = [[lo.declined, "declined"], [lo.allDay, "all-day"], [lo.cancelled, "cancelled"], [lo.blocks, "focus or out-of-office"], [d.solo, "with only you"]].filter(([n]) => n).map(([n, w]) => `${n} ${w}`);
+  const diagnosis = d.detailsHidden && d.detailsHidden * 2 >= (d.events ?? 0)
+    ? `<div class="flag sev-attention"><p class="msg"><strong>Google is giving the app free/busy times only.</strong> ${esc(plural(d.detailsHidden, "event came", "events came"))} with no title and no guests, so each looks like a block with only you. In Google Calendar › Settings › your calendar › Share with specific people, set the service account to <b>See all event details</b>. If that option is greyed out, your Workspace only lets calendars be shared outside the company as free/busy: a Google Workspace admin would need to allow "Share all information" for external sharing.</p></div>`
+    : !d.meetings.length && d.events
+      ? `<div class="note">Read ${esc(plural(d.events, "event", "events"))} from your calendar, none of them a meeting with other people in the next two working days. Left out: ${esc(outBits.join(", ") || "none")}${lo.otherDays ? `; ${esc(lo.otherDays)} on other days` : ""}.</div>`
+      : !d.events
+        ? `<div class="note">Google returned no events at all for these days. If you do have meetings, check MEETINGS_CALENDAR_ID is your own address (the Calendar ID under Settings › Integrate calendar).</div>`
+        : "";
+  root.innerHTML = `${diagnosis}
     <div class="bar"><span class="meta">Read ${esc(new Date(d.readAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }))}${d.solo ? ` · ${esc(plural(d.solo, "block", "blocks"))} with only you left out` : ""}</span><span class="grow"></span><button type="button" class="ghost sm" data-mt-reload>Refresh</button></div>
     ${section(d.days.next, "Next working day")}
     ${section(d.days.after, "The day after")}
