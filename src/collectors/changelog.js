@@ -253,7 +253,21 @@ export async function collectChangelog({ config, env = process.env, fetchImpl, s
   if (!cfg.spreadsheetId) throw new Error("system.changelog.spreadsheetId is not set.");
   const account = serviceAccountFrom(env);
   if (!account && !cfg.tabs?.length) throw new Error(`No tabs configured and no Google service account. ${CHANGELOG_SETUP}`);
-  const sheet = account ? await readTabsAsServiceAccount(cfg, account, { fetchImpl, sleep, logger }) : await readPublicTabs(cfg, { fetchImpl, sleep, logger });
+  // The service account (also used for the Meetings calendar) reads the sheet when it is
+  // shared with it; otherwise the configured tabs are read by their public link, as before.
+  let sheet;
+  if (account) {
+    try {
+      sheet = await readTabsAsServiceAccount(cfg, account, { fetchImpl, sleep, logger });
+    } catch (err) {
+      if (!cfg.tabs?.length) throw err;
+      logger?.warn?.("changelog.service_account_fell_back", { err });
+      // When the public link fails too, the service account's error says more (who to share with).
+      sheet = await readPublicTabs(cfg, { fetchImpl, sleep, logger }).catch(() => {
+        throw err;
+      });
+    }
+  } else sheet = await readPublicTabs(cfg, { fetchImpl, sleep, logger });
 
   const read = [];
   const seen = new Set();

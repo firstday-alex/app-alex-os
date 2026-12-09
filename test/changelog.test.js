@@ -215,3 +215,12 @@ test("collect from the public link: a sheet that is no longer public says so", a
   const fetchImpl = async () => new Response("<html>Sign in</html>", { status: 200, headers: { "content-type": "text/html" } });
   await assert.rejects(collectChangelog({ config, env: {}, fetchImpl }), /not readable from its public link/);
 });
+
+test("collect: a sheet not shared with the service account is still read by its public link", async () => {
+  clearGoogleTokenCache();
+  const g = fakeGoogle({ valuesStatus: 403 });
+  const csv = "Date,Change\n11/11/2026,Promoted New Homepage\n";
+  const fetchImpl = async (url, init) => (url.includes("/export?format=csv") ? new Response(csv, { status: 200, headers: { "content-type": "text/csv" } }) : g.fetchImpl(url, init));
+  const out = await collectChangelog({ config, env, fetchImpl, sleep: async () => {}, now: new Date("2026-11-12T15:00:00Z") });
+  assert.equal(out.sheet.tab, "Web Changelog Flow");
+});
