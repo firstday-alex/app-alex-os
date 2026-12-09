@@ -2055,3 +2055,7 @@ main { padding-bottom: 88px; }
 .mt-hints .sc-warn::marker { color: var(--amber, #a66a00); }
 .mt-hints .sc-bad { font-weight: 600; }
 .mt-agenda { white-space: pre-wrap; font: inherit; margin: 6px 0; }
+
+/* A top tab whose source is not working (Meetings while the calendar cannot be read). */
+#tabs .tab.tab-off { opacity: 0.4; }
+#tabs .tab.tab-off .tab-badge { display: none; }

@@ -117,3 +117,11 @@ test("an empty page says what was left out: free/busy only is spotted", async ()
   assert.equal(r.leftOut.declined, 1);
   assert.equal(r.meetings.length, 0);
 });
+
+test("the tab greys out while the calendar cannot be read", async () => {
+  const { meetingsOff } = await import("../public/meetings.js");
+  assert.match(meetingsOff({ events: 10, detailsHidden: 9, meetings: [] }), /free\/busy/);
+  assert.match(meetingsOff({ configured: false }), /Not connected/);
+  assert.equal(meetingsOff({ events: 10, detailsHidden: 0, meetings: [] }), null);
+  assert.equal(meetingsOff(null), null, "not greyed before it has loaded");
+});

@@ -8,7 +8,7 @@ import { groupByPerson, groupLine, YOU, NOBODY } from "./flag-groups.js";
 import { stuckTickets, stuckCount } from "./stuck.js";
 import { otherKindOf, rockPageKind, ROCK_SETUP_RULES } from "./flag-groups.js";
 import { retroLines, retroText, pct as scPct } from "./scorecard.js";
-import { toPrep, prepHints, agendaDraft, askDraft } from "./meetings.js";
+import { toPrep, prepHints, agendaDraft, askDraft, meetingsOff } from "./meetings.js";
 import { groupSlackTodos, groupOf as slackGroupOf, ownerCounts, nextWorkingDay, nextMonday, daysBetween as isoDaysBetween, nudgeWho } from "./slack-todo-groups.js";
 import { weekStartOf as qWeekStartOf, monthName as qMonthName, shortDay as qShortDay } from "./quarter.js";
 import { buildAgenda, agendaText } from "./workshop.js";
@@ -9293,6 +9293,11 @@ async function loadMeetings(force = false) {
     }
     meetingsUi.at = Date.now();
     meetingsUi.loading = null;
+    // Grey the top tab while the calendar cannot be read.
+    const off = meetingsOff(meetingsUi.data);
+    const tab = document.querySelector('#tabs .tab[data-group="meetings"]');
+    tab?.classList.toggle("tab-off", Boolean(off));
+    if (tab) tab.title = off ? `Not working: ${off}` : "Prep for the next two working days of meetings";
     renderTabBadgesOnly();
     return meetingsUi.data;
   })();

@@ -4,6 +4,18 @@
 
 const first = (name) => String(name ?? "").split(/\s+/)[0];
 
+/**
+ * Why the calendar is not usable, or null when it is (Alex, 2026-12-08: the Workspace only
+ * shares free/busy outside the company, "just put it in gray in topnav since its not working").
+ */
+export function meetingsOff(data) {
+  if (!data) return null;
+  if (data.configured === false) return "Not connected to your calendar yet.";
+  if (data.error) return data.error;
+  if (data.detailsHidden && data.detailsHidden * 2 >= (data.events ?? 0)) return "Google shares only free/busy times with the app, so meetings cannot be read.";
+  return null;
+}
+
 /** Meetings in the next two working days with no mark yet: the tab's badge. */
 export function toPrep(data, marks = {}) {
   if (!data?.meetings || !data.days) return [];
