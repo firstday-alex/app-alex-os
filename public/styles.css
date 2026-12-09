@@ -2043,3 +2043,15 @@ main { padding-bottom: 88px; }
 .sc-trend td.num, .sc-trend th.num, .sc-people td.num, .sc-people th.num { text-align: right; white-space: nowrap; }
 .sc-trend tr.sc-on td { background: rgba(47, 107, 63, 0.08); }
 .sc-list { margin: 6px 0; }
+
+/* Meetings */
+.mt-card { margin: 8px 0; padding: 10px 14px; }
+.mt-card.mt-done { opacity: 0.6; }
+.mt-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mt-time { font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 9em; }
+.mt-people { margin: 4px 0; }
+.mt-hints { margin: 6px 0; padding-left: 18px; }
+.mt-hints li { margin: 3px 0; }
+.mt-hints .sc-warn::marker { color: var(--amber, #a66a00); }
+.mt-hints .sc-bad { font-weight: 600; }
+.mt-agenda { white-space: pre-wrap; font: inherit; margin: 6px 0; }

@@ -29,6 +29,7 @@
          underneath, built in app.js from NAV_GROUPS. -->
     <nav id="tabs" role="tablist" aria-label="Areas">
       <button class="tab" role="tab" data-group="team" title="Keep the work moving">Team</button>
+      <button class="tab" role="tab" data-group="meetings" title="Prep for the next two working days of meetings">Meetings</button>
       <button class="tab" role="tab" data-group="rocks" title="Rock moves, the quarter, every rock and the rock map">Rocks</button>
       <button class="tab" role="tab" data-group="kudos" title="Celebrate the team's best work">Kudos</button>
       <button class="tab" role="tab" data-group="cleaning" title="Housekeeping so nothing is forgotten">Cleaning</button>
@@ -90,6 +91,14 @@
       <h2>Tidy-ups</h2>
       <p class="sub">Housekeeping so nothing gets forgotten: tickets missing a ROCK, a due date or an owner, ROCK values with no rock, and anything you marked fixed that is still true (marked ↺). Oldest first. Dismiss hides one for today; Never show again hides it for good.</p>
       <div id="cleaning"></div>
+    </section>
+
+    <!-- -------------------------------- meetings -------------------------------- -->
+    <!-- Meetings (Alex, 2026-12-08): the next two working days from Google Calendar, prep and tick. -->
+    <section class="view hidden" id="view-meetings">
+      <h2>Meetings</h2>
+      <p class="sub">The next two working days from your Google Calendar: what each meeting needs before it starts, with the words to copy and send. Tick each one Prepped or Not needed; the badge counts the ones left. Read only: nothing is sent or changed in your calendar.</p>
+      <div id="meetings"></div>
     </section>
 
     <!-- ---------------------------- sprint scorecard ----------------------------- -->

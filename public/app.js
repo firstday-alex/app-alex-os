@@ -8,6 +8,7 @@ import { groupByPerson, groupLine, YOU, NOBODY } from "./flag-groups.js";
 import { stuckTickets, stuckCount } from "./stuck.js";
 import { otherKindOf, rockPageKind, ROCK_SETUP_RULES } from "./flag-groups.js";
 import { retroLines, retroText, pct as scPct } from "./scorecard.js";
+import { toPrep, prepHints, agendaDraft, askDraft } from "./meetings.js";
 import { groupSlackTodos, groupOf as slackGroupOf, ownerCounts, nextWorkingDay, nextMonday, daysBetween as isoDaysBetween, nudgeWho } from "./slack-todo-groups.js";
 import { weekStartOf as qWeekStartOf, monthName as qMonthName, shortDay as qShortDay } from "./quarter.js";
 import { buildAgenda, agendaText } from "./workshop.js";
@@ -97,6 +98,8 @@ async function load() {
   state.alexName = body.alexName ?? null;
   state.people = body.people ?? [];
   state.me = body.me ?? null;
+  // The Meetings badge: read the calendar in the background, whatever page is open.
+  loadMeetings().then(() => renderMeetings()).catch(() => {});
 
   if (body.empty) {
     $("banners").innerHTML = `<div class="note"><strong>Nothing yet.</strong> ${esc(body.message)}</div>`;
@@ -3993,6 +3996,7 @@ function drawTopBadges() {
 function renderTabBadgesOnly() {
   if (!state.report) return;
   pageBadges.rockmoves = rockMovesBadge();
+  pageBadges.meetings = meetingsBadge();
   for (const b of document.querySelectorAll("#subtabs .subtab[data-view]")) {
     b.querySelector(".tab-badge")?.remove();
     b.insertAdjacentHTML("beforeend", subtabBadge(b.dataset.view));
@@ -7916,6 +7920,8 @@ $("import-modal").addEventListener("click", (e) => { if (e.target.id === "import
 // Setup is only in the menu, and names itself in the top bar when open.
 const NAV_GROUPS = [
   { id: "team", pages: [["start", "Start here"], ["readout", "What needs you"], ["sprint", "Sprint Management"], ["scorecard", "Sprint scorecard"], ["donehygiene", "Ticket Hygiene"], ["standup", "Team stand-ups"], ["activity", "Activity"], ["people", "1:1"]] },
+  // Meetings (Alex, 2026-12-08): prep for the next two working days, from Google Calendar.
+  { id: "meetings", pages: [["meetings", "Next two days"]] },
   { id: "kudos", pages: [["thisweek", "This week's wins"], ["lastweek", "Last week's wins"], ["kudospages", "Kudos pages"], ["starred", "Starred wins"], ["impact", "Overall impact"]] },
   { id: "cleaning", pages: [["cleaning", "Tidy-ups"], ["reportcard", "Flag report card"]] },
   // Rocks, its own area (Alex, 2026-12-08: "all rocks should move to a top-level rocks tab
@@ -7932,7 +7938,7 @@ const groupOf = (view) => NAV_GROUPS.find((g) => g.pages.some(([v]) => v === vie
 const lastInGroup = {};
 const VIEW_TITLES = { setup: "Setup", ecomrocks: "Ecom Rocks" };
 // Groups whose top tab badge adds up their pages' badges, not Start here's items.
-const PAGE_BADGED_GROUPS = new Set(["rocks"]);
+const PAGE_BADGED_GROUPS = new Set(["rocks", "meetings"]);
 // Groups whose top tab badge adds these pages' badges to Start here's items.
 const EXTRA_BADGE_PAGES = { metrics: ["roomtotest"] };
 
@@ -7974,6 +7980,7 @@ function pageCounts(items) {
     reportcard: { n: reportCardSuggested(), urgent: false },
     roomtotest: { n: testRoomCount(roomResult()), urgent: false },
     rockmoves: rockMovesBadge(),
+    meetings: meetingsBadge(),
     thisweek: { n: wins ? 1 : 0, urgent: false },
   };
 }
@@ -9268,6 +9275,132 @@ function renderCleaning() {
   root.innerHTML = toDone + (list.length ? `<p class="meta">${esc(plural(list.length, "tidy-up", "tidy-ups"))} open on open tickets.</p>${flagRows(list)}` : `<p class="sub mv-clear">✓ Nothing to tidy on open tickets. They have their fields filled in.</p>`);
 }
 
+/* Meetings (Alex, 2026-12-08: "a meetings top level tab that will integrate with my google
+   calendar and help me prep ... all meeting 1 to 2 days out and i just check mark them").
+   /meetings reads the calendar (read only); the marks are his. The words to send are
+   copied, never sent. */
+const meetingsUi = { data: null, at: 0, loading: null, copied: null };
+async function loadMeetings(force = false) {
+  if (!force && meetingsUi.data && Date.now() - meetingsUi.at < 5 * 60_000) return meetingsUi.data;
+  if (meetingsUi.loading) return meetingsUi.loading;
+  meetingsUi.loading = (async () => {
+    try {
+      const res = await fetch(`${FN}/meetings`, { headers: { accept: "application/json" } });
+      const body = await res.json().catch(() => ({}));
+      meetingsUi.data = res.ok ? body : { error: body.error ?? `The meetings could not load (${res.status}).` };
+    } catch (err) {
+      meetingsUi.data = { error: `The meetings could not load: ${err.message}` };
+    }
+    meetingsUi.at = Date.now();
+    meetingsUi.loading = null;
+    renderTabBadgesOnly();
+    return meetingsUi.data;
+  })();
+  return meetingsUi.loading;
+}
+function meetingsBadge() {
+  const d = meetingsUi.data;
+  const left = toPrep(d, d?.marks ?? {});
+  return { n: left.length, urgent: left.some((m) => m.dayKey === d?.days?.next) };
+}
+function meetingPoints(teamId) {
+  const person = (state.people ?? []).find((p) => String(p.clickupUserId) === String(teamId));
+  if (!person || !state.report) return [];
+  try {
+    return talkingPoints(person, personData(person));
+  } catch {
+    return [];
+  }
+}
+function renderMeetings() {
+  const root = $("meetings");
+  if (!root || $("view-meetings")?.classList.contains("hidden")) return;
+  const d = meetingsUi.data;
+  if (!d) return void (root.innerHTML = `<p class="sub">Reading your calendar…</p>`);
+  if (d.configured === false) {
+    return void (root.innerHTML = `<div class="note"><strong>Connect your calendar.</strong> Missing: ${esc(d.missing.join(" and "))}.<ol>${d.setup.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></div>`);
+  }
+  if (d.error) return void (root.innerHTML = `<div class="note"><strong>Calendar not read.</strong> ${esc(d.error)}</div><button type="button" class="ghost sm" data-mt-reload>Try again</button>`);
+  const tz = d.timeZone ?? "America/Chicago";
+  const marks = d.marks ?? {};
+  const ctx = { talkingPoints: meetingPoints, timeZone: tz };
+  const time = (iso) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz });
+  const card = (m) => {
+    const mark = marks[m.id]?.status;
+    const hints = prepHints(m, ctx);
+    const people = m.people.map((p) => (p.teamId ? `<a href="#people/${encodeURIComponent(p.teamId)}">${esc(p.name)}</a>` : esc(p.name)) + (p.response === "declined" ? ' <span class="meta">(declined)</span>' : "")).join(", ");
+    const more = m.peopleCount > m.people.length ? ` and ${m.peopleCount - m.people.length} more` : "";
+    const copyBtn = (kind, label) => `<button type="button" class="ghost sm" data-mt-copy="${esc(kind)}" data-mt-id="${esc(m.id)}">${meetingsUi.copied === `${kind}:${m.id}` ? "Copied" : esc(label)}</button>`;
+    const copies = [...new Set(hints.map((h) => h.copy).filter(Boolean))].map((k) => copyBtn(k, k === "ask" ? "Copy the ask" : "Copy an agenda")).join(" ");
+    return `<div class="glass mt-card${mark ? " mt-done" : ""}">
+      <div class="mt-head">
+        <span class="mt-time">${esc(time(m.start))}${m.end ? `–${esc(time(m.end))}` : ""}</span>
+        <strong class="mt-title">${m.htmlLink ? `<a href="${esc(m.htmlLink)}" target="_blank" rel="noreferrer">${esc(m.title)}</a>` : esc(m.title)}</strong>
+        <span class="grow"></span>
+        ${mark ? `<span class="chip ${mark === "prepped" ? "good" : ""}">${mark === "prepped" ? "✓ Prepped" : "Not needed"}</span> <button type="button" class="link-btn" data-mt-mark="" data-mt-id="${esc(m.id)}" data-mt-day="${esc(m.dayKey)}">Undo</button>`
+          : `<button type="button" class="ghost sm" data-mt-mark="prepped" data-mt-id="${esc(m.id)}" data-mt-day="${esc(m.dayKey)}">✓ Prepped</button> <button type="button" class="ghost sm" data-mt-mark="notNeeded" data-mt-id="${esc(m.id)}" data-mt-day="${esc(m.dayKey)}">Not needed</button>`}
+      </div>
+      <p class="meta">${m.organizerIsMe ? "You organize" : `From ${esc(m.organizer)}`} · ${esc(m.peopleCount)} ${m.peopleCount === 1 ? "other" : "others"}${m.recurring ? " · recurring" : ""}${m.video ? "" : " · no video link"}</p>
+      ${mark ? "" : `<p class="mt-people">${people}${esc(more)}</p>
+      ${hints.length ? `<ul class="mt-hints">${hints.map((h) => `<li class="sc-${esc(h.tone || "plain")}">${esc(h.text)}</li>`).join("")}</ul>` : `<p class="meta">Agenda in the invite; nothing else flagged.</p>`}
+      ${copies ? `<div class="bar">${copies}</div>` : ""}
+      ${m.links.length ? `<p class="meta">Linked: ${m.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noreferrer">${esc(l.title)} ↗</a>`).join(" · ")}</p>` : ""}
+      ${m.hasAgenda ? `<details class="sc-list"><summary>Agenda in the invite</summary><pre class="mt-agenda">${esc(m.agenda)}</pre></details>` : ""}`}
+    </div>`;
+  };
+  const section = (key, label, open = true) => {
+    const list = d.meetings.filter((m) => m.dayKey === key);
+    const left = list.filter((m) => !marks[m.id]).length;
+    return `<details class="section"${open ? " open" : ""}><summary><h2>${esc(label)}, ${esc(fmtDay(key))}</h2><span class="sec-count">${esc(left)}</span></summary>
+      ${list.length ? list.map(card).join("") : `<p class="sub">No meetings.</p>`}</details>`;
+  };
+  root.innerHTML = `
+    <div class="bar"><span class="meta">Read ${esc(new Date(d.readAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }))}${d.solo ? ` · ${esc(plural(d.solo, "block", "blocks"))} with only you left out` : ""}</span><span class="grow"></span><button type="button" class="ghost sm" data-mt-reload>Refresh</button></div>
+    ${section(d.days.next, "Next working day")}
+    ${section(d.days.after, "The day after")}
+    ${section(d.days.today, "Later today", false)}`;
+}
+document.addEventListener("click", async (event) => {
+  if (event.target.closest("[data-mt-reload]")) {
+    meetingsUi.data = null;
+    renderMeetings();
+    await loadMeetings(true);
+    return renderMeetings();
+  }
+  const copy = event.target.closest("[data-mt-copy]");
+  if (copy) {
+    const m = meetingsUi.data?.meetings?.find((x) => x.id === copy.dataset.mtId);
+    if (!m) return;
+    const ctx = { talkingPoints: meetingPoints, timeZone: meetingsUi.data.timeZone };
+    await navigator.clipboard?.writeText(copy.dataset.mtCopy === "ask" ? askDraft(m, ctx) : agendaDraft(m, ctx));
+    meetingsUi.copied = `${copy.dataset.mtCopy}:${m.id}`;
+    renderMeetings();
+    setTimeout(() => { meetingsUi.copied = null; renderMeetings(); }, 2000);
+    return;
+  }
+  const mark = event.target.closest("[data-mt-mark]");
+  if (!mark || !meetingsUi.data) return;
+  const id = mark.dataset.mtId;
+  const status = mark.dataset.mtMark || null;
+  const before = { ...(meetingsUi.data.marks ?? {}) };
+  meetingsUi.data.marks = { ...before };
+  if (status) meetingsUi.data.marks[id] = { status, dayKey: mark.dataset.mtDay };
+  else delete meetingsUi.data.marks[id];
+  renderMeetings();
+  renderTabBadgesOnly();
+  try {
+    const res = await fetch(`${FN}/meetings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, dayKey: mark.dataset.mtDay, status }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+    meetingsUi.data.marks = body.marks;
+  } catch (err) {
+    meetingsUi.data.marks = before;
+    alert(`The mark was not saved: ${err.message}`);
+  }
+  renderMeetings();
+  renderTabBadgesOnly();
+});
+
 /* Team › Sprint scorecard (Alex, 2026-12-08: "lets do number 2"): each weekly sprint's
    committed vs done, added, dropped, carried and on a rock, trended, with a retro that
    writes itself. Built by the pipeline (src/delta/sprint-scorecard.js). */
@@ -9867,6 +10000,7 @@ function showView(name) {
   if (name === "rockrisk") renderRockRisk();
   if (name === "reportcard") renderRuleCheck();
   if (name === "scorecard") renderScorecard();
+  if (name === "meetings") loadMeetings().then(renderMeetings);
   if (name === "metrics") renderMetrics();
   if (name === "livetests") renderLiveTests();
   if (name === "roomtotest") renderRoomToTest();
