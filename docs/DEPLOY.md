@@ -169,7 +169,7 @@ manifest and rejects it if they do not answer. Do step 3 before this one.
 4. **Basic Information → App Credentials → Signing Secret** → copy into Netlify as
    `SLACK_SIGNING_SECRET`. This is what proves an inbound request really came from Slack.
    Without it every button click and every reply is rejected, by design.
-5. Invite the bot to the readout channel (`/invite @Turnpups MOS`) and put that channel's
+5. Invite the bot to the readout channel (`/invite @Ecom OS`) and put that channel's
    id in Netlify as `SLACK_READOUT_CHANNEL`.
 6. Put Alex's Slack member id in `config/people.json` → `alex.slackUserId`. **Until that is
    set, any human reply in the thread drives the learning skill**, and the system logs a

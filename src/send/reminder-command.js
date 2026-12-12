@@ -118,7 +118,7 @@ export function reminderModal({ text, link, config }) {
     submit: { type: "plain_text", text: "Add to ClickUp" },
     close: { type: "plain_text", text: "Cancel" },
     blocks: [
-      { type: "context", elements: [{ type: "mrkdwn", text: `:robot_face: _Claude, the Turnpups MOS bot, adds this to your ClickUp reminders. Nobody is assigned or notified._` }] },
+      { type: "context", elements: [{ type: "mrkdwn", text: `:robot_face: _Claude, the Ecom OS bot, adds this to your ClickUp reminders. Nobody is assigned or notified._` }] },
       { type: "input", block_id: "text", label: { type: "plain_text", text: "Reminder" }, element: { type: "plain_text_input", action_id: "v", multiline: true, max_length: 400, initial_value: String(text ?? "").slice(0, 400) } },
       { type: "input", block_id: "who", optional: true, label: { type: "plain_text", text: "About (initials in the title)" }, element: { type: "static_select", action_id: "v", placeholder: { type: "plain_text", text: "Just me" }, options: [opt("Just me", "-"), ...people.map((n) => opt(n, n))] } },
       { type: "input", block_id: "due", optional: true, label: { type: "plain_text", text: "Due" }, element: { type: "datepicker", action_id: "v" } },

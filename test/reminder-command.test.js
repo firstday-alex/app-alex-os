@@ -69,7 +69,7 @@ test("the shortcut opens a form filled from the message, with the link to it; Al
   assert.equal(view.callback_id, REMINDER_VIEW);
   assert.equal(JSON.parse(view.private_metadata).link, link);
   assert.equal(view.blocks.find((b) => b.block_id === "text").element.initial_value, "Can @blake decide next steps?");
-  assert.match(JSON.stringify(view.blocks[0]), /Claude, the Turnpups MOS bot/);
+  assert.match(JSON.stringify(view.blocks[0]), /Claude, the Ecom OS bot/);
   const who = view.blocks.find((b) => b.block_id === "who").element.options.map((o) => o.value);
   assert.deepEqual(who, ["-", "Blake Tucker"], "Just me, then the team without Alex");
 

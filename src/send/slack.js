@@ -12,7 +12,7 @@ import { httpJson } from "../lib/http.js";
 const SLACK_API = "https://slack.com/api";
 
 /** Prepended to every outbound message. Non-optional. */
-export const IDENTITY_LINE = "Posted by Claude, the Turnpups MOS bot. Automated readout.";
+export const IDENTITY_LINE = "Posted by Claude, the Ecom OS bot.";
 
 export function identityBlock() {
   return {
@@ -50,7 +50,7 @@ const SETUP_HINTS = {
   channel_not_found:
     "SLACK_READOUT_CHANNEL must be the channel ID (starts with C), not the #name. Find it in Slack: right-click the channel > View channel details > the ID is at the bottom.",
   not_in_channel:
-    "The bot is not a member of that channel. Run /invite @Turnpups MOS in it, or add the chat:write.public scope for public channels.",
+    "The bot is not a member of that channel. Run /invite @Ecom OS in it, or add the chat:write.public scope for public channels.",
   is_archived: "That channel is archived. Point SLACK_READOUT_CHANNEL at a live one.",
   invalid_auth: "SLACK_BOT_TOKEN is wrong or revoked. It is the Bot User OAuth Token and starts with xoxb-.",
   not_authed: "SLACK_BOT_TOKEN is not set.",

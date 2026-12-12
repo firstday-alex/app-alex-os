@@ -182,7 +182,7 @@ export async function handleFeedback({ feedback, reportContext, config, env = pr
       newContent: proposal.newContent,
       title: `MOS: ${proposal.summary}`,
       body: [
-        "Proposed by the Turnpups MOS learning skill from Slack feedback.",
+        "Proposed by the Ecom OS learning skill from Slack feedback.",
         "",
         `**Feedback:** ${feedback.text}`,
         "",
