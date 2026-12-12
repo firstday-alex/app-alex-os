@@ -194,3 +194,27 @@ test("Room to test's badge counts every page worth a test, the big-traffic few-o
   assert.equal(testRoomCount({ testsLoaded: false, openCount: 3, bigButThinCount: 2 }), 0, "unknown when tests did not load");
   assert.equal(testRoomCount(null), 0);
 });
+
+test("a page code in a live test's name places it when Intelligems has no page rule: [KDE-TDK-TRMV-PDP] is all three core PDPs, each still its own page", () => {
+  const c = { products: { KDE: { pdp: ["/products/kids-enrichment-vitamin"] }, TDK: { pdp: ["/products/teens-kickstart-vitamin"] }, TRMV: { pdp: ["/products/the-no-junk-toddlers-multivitamin"] } }, surfaces: { PDP: "pdp" }, groups: {} };
+  const w = withNameTag("[KDE-TDK-TRMV-PDP] Buy box copy", { scope: "sitewide", pages: [], device: null }, c);
+  assert.equal(w.scope, "pages");
+  assert.equal(w.fromName, true);
+  assert.deepEqual(w.pages.map((p) => p.path), ["/products/kids-enrichment-vitamin", "/products/teens-kickstart-vitamin", "/products/the-no-junk-toddlers-multivitamin"]);
+  // Page rules win; an unknown code or no tag leaves it site-wide; [ALL] stays site-wide.
+  const ruled = { scope: "pages", pages: [{ path: "/products", match: "contains" }] };
+  assert.equal(withNameTag("[KDE-TDK-TRMV-PDP] x", ruled, c), ruled);
+  assert.equal(withNameTag("[ZZZ-PDP] x", { scope: "sitewide", pages: [] }, c).scope, "sitewide");
+  assert.equal(withNameTag("Buy box copy", { scope: "sitewide", pages: [] }, c).scope, "sitewide");
+  assert.equal(withNameTag("[ALL] [KDE-PDP] x", { scope: "sitewide", pages: [] }, c).scope, "sitewide");
+
+  const traffic = { days: 28, rows: [
+    { type: "product", path: "/products/kids-enrichment-vitamin", sessions: 50000, checkouts: 2000 },
+    { type: "product", path: "/products/teens-kickstart-vitamin", sessions: 40000, checkouts: 1500 },
+    { type: "product", path: "/products/the-no-junk-toddlers-multivitamin", sessions: 30000, checkouts: 1200 },
+    { type: "product", path: "/products/kids-calming-magnesium", sessions: 20000, checkouts: 900 },
+  ] };
+  const r = testRoom(traffic, [{ name: "[KDE-TDK-TRMV-PDP] Buy box copy", experienceDiff: { where: { scope: "sitewide", pages: [], device: null } } }], { codes: c });
+  assert.equal(r.layers.find((l) => l.scope === "sitewide").free, true, "not counted as a site-wide test");
+  assert.deepEqual(r.openPages.map((p) => p.path), ["/products/kids-calming-magnesium"], "the three core PDPs read as under test; the rest stay open, page by page");
+});

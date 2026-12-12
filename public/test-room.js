@@ -160,7 +160,10 @@ export function resolveCode(text, codes, knownPaths = []) {
 
 /**
  * A live test's place, with its name's say: Intelligems reads a test with no page rules as
- * site-wide, but "[Checkout] ..." in its name says it runs at checkout. Page rules always win.
+ * site-wide, but "[Checkout] ..." in its name says it runs at checkout, and a page code
+ * ("[KDE-TDK-TRMV-PDP] ...", Alex 2026-12-12: "it tells you all 3 are being tested") says
+ * which pages; each page stays its own opportunity. Page rules always win. A place read
+ * from the name carries fromName, so the page can say so.
  */
 export function withNameTag(name, where, codes = null) {
   if (!where) return where;
@@ -171,8 +174,13 @@ export function withNameTag(name, where, codes = null) {
     if (off.length) where = { ...where, excludes: off };
   }
   if (where.scope !== "sitewide") return where;
-  const tags = [...String(name ?? "").matchAll(/\[([^\]]+)\]/g)].map((m) => resolveCode(m[1], codes ?? {})?.layer).filter(Boolean);
-  return tags.includes("checkout") && !tags.includes("sitewide") ? { ...where, scope: "checkout" } : where;
+  const resolved = [...String(name ?? "").matchAll(/\[([^\]]+)\]/g)].map((m) => resolveCode(m[1], codes ?? {})).filter(Boolean);
+  const layers = resolved.map((r) => r.layer).filter(Boolean);
+  if (layers.includes("checkout") && !layers.includes("sitewide")) return { ...where, scope: "checkout" };
+  if (layers.length || (where.pages ?? []).length) return where;
+  const seen = new Set();
+  const pages = resolved.flatMap((r) => r.rules).filter((r) => !seen.has(`${r.match}:${r.path}`) && seen.add(`${r.match}:${r.path}`));
+  return pages.length ? { ...where, scope: "pages", pages, fromName: true } : where;
 }
 
 /**

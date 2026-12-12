@@ -118,6 +118,7 @@ export function testCapacity(tests, queue = [], opts = {}) {
       consoleUrl: t.consoleUrl ?? null,
       scope: where.scope,
       pages: where.pages ?? [],
+      fromName: Boolean(where.fromName),
       device: where.device ?? null,
       sends: where.sends ?? [],
       excludes: where.excludes ?? [],
