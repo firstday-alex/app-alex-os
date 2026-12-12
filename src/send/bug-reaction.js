@@ -89,9 +89,14 @@ export function bugReplyText({ url, name }) {
   return [
     `I made a ticket for this bug: <${url}|${name}>`,
     "",
-    "Please add any additional details to help the team recreate the issue you found. Issues will be fixed in priority order using impact and level of effort to inform when. Feel free to fill more details in the ticket if helpful. Thanks!",
+    "*What's next*",
+    "• Please add any additional details to help the team recreate the issue you found.",
+    "• Issues will be fixed in priority order using impact and level of effort to inform when.",
+    "• Feel free to fill more details in the ticket if helpful.",
     "",
-    "Want to follow it to completion? Open the ticket and click Watch (the eye icon, top right) in ClickUp to get an update on every status change and comment until it is closed.",
+    ":bulb: *Pro tip:* open the ticket and click *Watch* (the eye icon, top right) in ClickUp to get an update on every status change and comment until it's done.",
+    "",
+    "Thanks!",
   ].join("\n");
 }
 

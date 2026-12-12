@@ -41,8 +41,9 @@ test("only :bug: on a message in the configured channel counts", () => {
 test("the reply carries the link and Alex's words", () => {
   const t = bugReplyText({ url: "https://app.clickup.com/t/T9", name: "[Bug] Cart" });
   assert.match(t, /<https:\/\/app\.clickup\.com\/t\/T9\|\[Bug\] Cart>/);
-  assert.match(t, /Please add any additional details to help the team recreate the issue you found\. Issues will be fixed in priority order using impact and level of effort to inform when\. Feel free to fill more details in the ticket if helpful\. Thanks!/);
-  assert.match(t, /click Watch \(the eye icon, top right\) in ClickUp/);
+  assert.match(t, /\*What's next\*\n• Please add any additional details to help the team recreate the issue you found\.\n• Issues will be fixed in priority order using impact and level of effort to inform when\.\n• Feel free to fill more details in the ticket if helpful\./);
+  assert.match(t, /:bulb: \*Pro tip:\* open the ticket and click \*Watch\*/);
+  assert.match(t, /Thanks!$/);
 });
 
 test("the event is claimed once: a retry or a second 🐛 hands off nothing; a failed hand-off frees it", async () => {
