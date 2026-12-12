@@ -413,7 +413,7 @@ async function uploadFile({ config, token, taskId, file, fetchImpl = globalThis.
 // ─── The whole thing ───────────────────────────────────────────────────────────────
 
 /**
- * @param bug  set by the 🐛 reaction (src/send/bug-reaction.js): { messageTs, origin }. Then
+ * @param bug  set by the 🐛 reaction (src/send/bug-reaction.js): { messageTs, origin, onStart }. Then
  *             `ts` may be a reply; the ticket is about that one message (once per message,
  *             not per thread), Type of Request is Bug and the Requestor is its author.
  * @returns {{ text: string }} what to tell Alex.
@@ -437,6 +437,8 @@ export async function ticketFromThread({ channel, ts, link, bug = null, config, 
   const rootTs = reacted?.thread_ts ?? (bug ? bug.messageTs : ts);
   if (bug && rootTs !== ts) ({ messages, token: slackToken } = await readThread({ channel, ts: rootTs, tokens, config, logger, fetchImpl }));
   if (!messages.length) throw new TicketError("That thread came back empty.");
+  // The 🐛 flow says "working on it" in the thread now that it knows which thread.
+  if (bug?.onStart) await bug.onStart({ threadTs: rootTs }).catch((err) => logger?.warn?.("bug.ack_failed", { err: err.message }));
 
   // The same person's messages right next to the 🐛 one belong to the same report.
   let chain = [];

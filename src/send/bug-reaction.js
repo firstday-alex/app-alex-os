@@ -16,6 +16,7 @@
 //      supports it, checked against the list's live fields.
 //      The same person's messages next to it (each within 2 minutes of the last, not in
 //      another bug ticket) join it as part of the report; see sameAuthorChain.
+//      Straight away, once it knows the thread, it says so there (BUG_ACK_TEXT).
 //   3. Replies at the end of the thread (thread_ts = its root) as the bot, saying it is
 //      Claude, with the ticket link. Recorded on the ticket's record so a retry never posts
 //      twice.
@@ -29,7 +30,7 @@
 
 import { slackGet } from "../collectors/standup.js";
 import { postMessage, slackCall } from "./slack.js";
-import { ticketFromThread, bugClaimKey } from "./clickup-ticket.js";
+import { ticketFromThread, bugClaimKey, bugKey } from "./clickup-ticket.js";
 
 export { bugClaimKey };
 
@@ -76,12 +77,21 @@ export function bugReactionTarget(event, config) {
 }
 
 
+/** Said in the thread straight away, before the ticket is made. Alex, 2026-12-12. */
+export const BUG_ACK_TEXT =
+  "🐛 Got it! Our little minions are working on creating your ticket. Any other messages you posted right around this one (within 2 minutes of each other) will be pulled into the same ticket automatically, so there's no need to 🐛 those too. I'll reply here with the link shortly.";
+
+/** Said in the thread when the ticket could not be made after the ack. */
+export const BUG_FAILED_TEXT = "Something went wrong creating this ticket. The team has been told and will follow up.";
+
 /** What the thread is told. Alex's words. */
 export function bugReplyText({ url, name }) {
   return [
     `I made a ticket for this bug: <${url}|${name}>`,
     "",
     "Please add any additional details to help the team recreate the issue you found. Issues will be fixed in priority order using impact and level of effort to inform when. Feel free to fill more details in the ticket if helpful. Thanks!",
+    "",
+    "Want to follow it to completion? Open the ticket and click Watch (the eye icon, top right) in ClickUp to get an update on every status change and comment until it is closed.",
   ].join("\n");
 }
 
@@ -104,19 +114,35 @@ async function permalink({ channel, ts, env, config, logger, fetchImpl }) {
 export async function bugFromReaction({ channel, ts, config, env = process.env, store, logger, fetchImpl, askImpl, now, post = postMessage, call = slackCall }) {
   const s = bugSettings(config) ?? { channelName: "Slack" };
   const link = await permalink({ channel, ts, env, config, logger, fetchImpl });
-  const out = await ticketFromThread({
-    channel,
-    ts,
-    link,
-    bug: { messageTs: ts, origin: `after a 🐛 reaction in ${s.channelName}` },
-    config,
-    env,
-    store,
-    logger,
-    fetchImpl,
-    ...(askImpl ? { askImpl } : {}),
-    ...(now ? { now } : {}),
-  });
+  // Once per message, even if the job runs again.
+  const ackKey = bugKey(channel, ts).replace(/\.json$/, "-ack.json");
+  let acked = null;
+  const onStart = async ({ threadTs }) => {
+    if (!env.SLACK_BOT_TOKEN || (await store.backend.get(ackKey).catch(() => null))) return;
+    await post({ channel, threadTs, text: BUG_ACK_TEXT, token: env.SLACK_BOT_TOKEN, logger, fetchImpl, config });
+    acked = { threadTs };
+    await store.backend.set(ackKey, { at: new Date().toISOString() }).catch(() => {});
+  };
+  let out;
+  try {
+    out = await ticketFromThread({
+      channel,
+      ts,
+      link,
+      bug: { messageTs: ts, origin: `after a 🐛 reaction in ${s.channelName}`, onStart },
+      config,
+      env,
+      store,
+      logger,
+      fetchImpl,
+      ...(askImpl ? { askImpl } : {}),
+      ...(now ? { now } : {}),
+    });
+  } catch (err) {
+    // The thread was told a ticket is coming: don't leave it hanging. Alex gets the why.
+    if (acked) await post({ channel, threadTs: acked.threadTs, text: BUG_FAILED_TEXT, token: env.SLACK_BOT_TOKEN, logger, fetchImpl, config }).catch(() => {});
+    throw err;
+  }
   const record = out.existing ?? out.task;
   if (record.repliedAt) return { status: "already", url: record.url, replied: false };
 

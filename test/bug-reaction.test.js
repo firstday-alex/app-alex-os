@@ -42,6 +42,7 @@ test("the reply carries the link and Alex's words", () => {
   const t = bugReplyText({ url: "https://app.clickup.com/t/T9", name: "[Bug] Cart" });
   assert.match(t, /<https:\/\/app\.clickup\.com\/t\/T9\|\[Bug\] Cart>/);
   assert.match(t, /Please add any additional details to help the team recreate the issue you found\. Issues will be fixed in priority order using impact and level of effort to inform when\. Feel free to fill more details in the ticket if helpful\. Thanks!/);
+  assert.match(t, /click Watch \(the eye icon, top right\) in ClickUp/);
 });
 
 test("the event is claimed once: a retry or a second 🐛 hands off nothing; a failed hand-off frees it", async () => {
@@ -111,17 +112,19 @@ test("end to end: a 🐛 on a reply reads the whole thread, files a Bug for its 
   assert.match(out.summary, /ECOM ROCK: Business as usual/);
   assert.ok(calls.some((c) => c === "POST https://api.clickup.com/api/v2/task/T9/field/f-type"));
 
-  assert.equal(posts.length, 1);
-  assert.equal(posts[0].channel, CH);
-  assert.equal(posts[0].threadTs, ROOT, "the reply goes at the end of the thread");
-  assert.equal(posts[0].token, "xoxb-1", "as the bot, which says it is Claude");
-  assert.match(posts[0].text, /<https:\/\/app\.clickup\.com\/t\/T9\|/);
+  assert.equal(posts.length, 2);
+  assert.match(posts[0].text, /little minions are working on creating your ticket/, "said straight away");
+  assert.equal(posts[0].threadTs, ROOT);
+  assert.equal(posts[1].channel, CH);
+  assert.equal(posts[1].threadTs, ROOT, "the reply goes at the end of the thread");
+  assert.equal(posts[1].token, "xoxb-1", "as the bot, which says it is Claude");
+  assert.match(posts[1].text, /<https:\/\/app\.clickup\.com\/t\/T9\|/);
   assert.ok(!JSON.stringify([...store.mem.values()]).match(/U[123]\b/), "no Slack user id is stored");
 
   const again = await bugFromReaction({ channel: CH, ts: REPLY, config, env, store, fetchImpl, askImpl, post, call });
   assert.equal(reacts.length, 1, "no second round of ✅");
   assert.equal(again.status, "already");
-  assert.equal(posts.length, 1, "never a second ticket or reply for the same message");
+  assert.equal(posts.length, 2, "never a second ticket, ack or reply for the same message");
   assert.equal(calls.filter((c) => c.endsWith("/list/L1/task")).length, 1);
 });
 
@@ -211,14 +214,14 @@ test("end to end: a 🐛 on a top-level message pulls in the same person's messa
   assert.doesNotMatch(prompt, /unrelated/);
   assert.match(prompt, /Messages \[\d\], \[\d\] are Sam Lee's too/);
   assert.match(out.summary, /1 of 1 attached/, "the chained message's file comes too");
-  assert.equal(posts.length, 1);
-  assert.equal(posts[0].threadTs, F);
+  assert.equal(posts.length, 2);
+  assert.equal(posts[1].threadTs, F);
 
   // A 🐛 later on a chained message: no second ticket, no second reply.
   const later = await bugFromReaction({ channel: CH, ts: "1700000960.000100", config, env, store, fetchImpl, askImpl, post: async (p) => posts.push(p), call });
   assert.equal(later.status, "already");
   assert.equal(later.url, "https://app.clickup.com/t/T7");
-  assert.equal(posts.length, 1);
+  assert.equal(posts.length, 2);
 });
 
 test("a ✅ Slack refuses is told to Alex with the fix, and the ticket and reply stand", async () => {
@@ -242,4 +245,22 @@ test("a ✅ Slack refuses is told to Alex with the fix, and the ticket and reply
   assert.equal(posts[0].channel, CH);
   assert.equal(posts[1].channel, "UALEX", "only Alex hears about it");
   assert.match(posts[1].text, /could not add ✅ to 2 of 2 messages.*missing_scope.*reactions:write/);
+});
+
+test("when the ticket fails after the ack, the thread is told so, not left hanging", async () => {
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    if (u.includes("conversations.replies")) return json({ ok: true, messages: [{ ts: "8.0", user: "U2", text: "broken" }] });
+    if (u.includes("conversations.history")) return json({ ok: true, messages: [] });
+    if (u.includes("users.info")) return json({ ok: true, user: { real_name: "Sam Lee" } });
+    if (u.includes("api.clickup.com")) return new Response("{}", { status: 500 });
+    return json({ ok: true });
+  };
+  const posts = [];
+  await assert.rejects(bugFromReaction({ channel: CH, ts: "8.0", config, env: { SLACK_BOT_TOKEN: "xoxb-1", CLICKUP_TOKEN: "pk" }, store: memStore(), fetchImpl, askImpl: async () => ({}), post: async (p) => posts.push(p), call: async () => {} }));
+  assert.equal(posts.length, 2);
+  assert.match(posts[0].text, /little minions/);
+  assert.match(posts[1].text, /Something went wrong creating this ticket/);
+  assert.equal(posts[1].threadTs, "8.0");
 });
