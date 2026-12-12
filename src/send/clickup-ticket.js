@@ -24,6 +24,7 @@ import { betaJSONSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/beta/json-
 import { httpJson } from "../lib/http.js";
 import { slackGet, slackToText } from "../collectors/standup.js";
 import { ask, readSkill } from "../agents/anthropic.js";
+import { PageCodesStore } from "../store/page-codes.js";
 
 export const TICKET_CALLBACK = "clickup_ticket";
 
@@ -285,6 +286,32 @@ function cu(config, token, logger, fetchImpl) {
     }).then((r) => r.body);
 }
 
+const SITE = "https://firstday.com";
+
+/**
+ * The page-code table (the one edited on the dashboard, else the config seed) as lines for
+ * Claude, so "kde pdp" in a thread becomes the real page and not a guessed name. Alex,
+ * 2026-12-12: KDE-TDK-TRMV-PDP is the three core multivitamin PDPs.
+ */
+export function pageCodeLines(rows) {
+  const lines = [];
+  for (const r of rows ?? []) {
+    if (!r?.code) continue;
+    if (r.layer) lines.push(`- ${r.code}: ${r.layer === "checkout" ? "checkout" : "every page (site-wide)"}`);
+    else if (r.pages?.length) lines.push(`- ${r.code}: ${r.pages.map((p) => (p.includes("*") ? p : `${SITE}${p}`)).join(", ")}`);
+  }
+  return lines;
+}
+
+async function pageCodesFor({ store, config, logger }) {
+  try {
+    return pageCodeLines((await new PageCodesStore(store.backend, logger).read(config)).rows);
+  } catch (err) {
+    logger?.warn?.("ticket.page_codes_unread", { err: err.message });
+    return [];
+  }
+}
+
 /** The list's live fields, its members and its space's tags. */
 export async function listContext({ listId, config, token, logger, fetchImpl }) {
   const get = cu(config, token, logger, fetchImpl);
@@ -454,7 +481,7 @@ export async function ticketFromThread({ channel, ts, link, bug = null, config, 
   const lines = threadLines(messages, names, { timeZone: tz });
   const focus = bug ? lines[messages.findIndex((m) => m.ts === bug.messageTs)] ?? null : null;
   const chained = chain.map((c) => lines[messages.findIndex((m) => m.ts === c.ts)]).filter(Boolean);
-  const [files, ctx] = await Promise.all([downloadFiles(messages, { token: slackToken, logger, fetchImpl }), listContext({ listId, config, token: clickupToken, logger, fetchImpl })]);
+  const [files, ctx, codeLines] = await Promise.all([downloadFiles(messages, { token: slackToken, logger, fetchImpl }), listContext({ listId, config, token: clickupToken, logger, fetchImpl }), pageCodesFor({ store, config, logger })]);
 
   const threadText = lines.map((l) => l.text).join("\n");
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(now);
@@ -492,6 +519,13 @@ export async function ticketFromThread({ channel, ts, link, bug = null, config, 
               "THE THREAD (oldest first):",
               ...lines.map((l) => `[${l.n}] ${l.who} (${l.at}): ${l.text || "(no text)"}${l.files.length ? `\n    files: ${l.files.join(", ")}` : ""}`),
               "",
+              ...(codeLines.length
+                ? [
+                    "PAGE CODES the team uses for site pages (a code is PRODUCT-SURFACE, case and spaces don't matter: \"kde pdp\" is KDE-PDP). Codes combine: KDE-TDK-TRMV-PDP is the KDE, TDK and TRMV PDPs, the three core multivitamin product pages (kids, teens, toddler). A code not listed here is unknown: never expand it into a name.",
+                    ...codeLines,
+                    "",
+                  ]
+                : []),
               "THE FIELDS YOU MAY FILL, with the only values each accepts:",
               ...Object.entries(DROPDOWNS).map(([k, label]) => `- ${k} (${label}): ${JSON.stringify(options(label))}`),
               ...Object.entries(TEXTS).map(([k, label]) => `- ${k} (${label}): free text`),

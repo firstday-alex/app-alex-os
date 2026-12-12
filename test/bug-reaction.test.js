@@ -265,3 +265,35 @@ test("when the ticket fails after the ack, the thread is told so, not left hangi
   assert.match(posts[1].text, /Something went wrong creating this ticket/);
   assert.equal(posts[1].threadTs, "8.0");
 });
+
+test("the ticket writer gets the page-code table, so kde pdp is the real page, never a guessed name", async () => {
+  const { pageCodeLines } = await import("../src/send/clickup-ticket.js");
+  assert.deepEqual(pageCodeLines([
+    { code: "KDE-PDP", pages: ["/products/kids-enrichment-vitamin"] },
+    { code: "ALL", layer: "sitewide", pages: [] },
+    { code: "SALE", pages: ["/pages/sale*"] },
+  ]), ["- KDE-PDP: https://firstday.com/products/kids-enrichment-vitamin", "- ALL: every page (site-wide)", "- SALE: /pages/sale*"]);
+
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    if (u.includes("conversations.replies")) return json({ ok: true, messages: [{ ts: "9.0", user: "U2", text: "image off center on kde pdp" }] });
+    if (u.includes("conversations.history")) return json({ ok: true, messages: [] });
+    if (u.includes("users.info")) return json({ ok: true, user: { real_name: "Sam Lee" } });
+    if (u.endsWith("/list/L1")) return json({ id: "L1", name: "Site Backlog", space: { id: "S1" }, statuses: [{ status: "backlog" }] });
+    if (u.endsWith("/list/L1/field")) return json({ fields: FIELDS });
+    if (u.endsWith("/list/L1/task")) return json({ id: "T3", url: "https://app.clickup.com/t/T3" });
+    return json({ ok: true });
+  };
+  let prompt = "";
+  const askImpl = async ({ messages }) => {
+    prompt = messages[0].content.map((b) => b.text ?? "").join("\n");
+    return { refused: false, parsed: { name: "[Bug] x", description: "x", openQuestions: [], fields: {} } };
+  };
+  const cfg = { ...config, intelligems: { pageCodes: { products: { KDE: { pdp: ["/products/kids-enrichment-vitamin"] }, TDK: { pdp: ["/products/teens-kickstart-vitamin"] }, TRMV: { pdp: ["/products/the-no-junk-toddlers-multivitamin"] } } } } };
+  await bugFromReaction({ channel: CH, ts: "9.0", config: cfg, env: { SLACK_BOT_TOKEN: "xoxb-1", CLICKUP_TOKEN: "pk" }, store: memStore(), fetchImpl, askImpl, post: async () => {}, call: async () => {} });
+  assert.match(prompt, /- KDE-PDP: https:\/\/firstday\.com\/products\/kids-enrichment-vitamin/);
+  assert.match(prompt, /- TRMV-PDP: https:\/\/firstday\.com\/products\/the-no-junk-toddlers-multivitamin/);
+  assert.match(prompt, /KDE-TDK-TRMV-PDP is the KDE, TDK and TRMV PDPs, the three core multivitamin product pages/);
+  assert.match(prompt, /never expand it into a name/);
+});

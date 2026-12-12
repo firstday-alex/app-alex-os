@@ -31,6 +31,14 @@ replies after it, and from any messages the thread says are the same person's, p
 the team knows what to ask. Type of Request is Bug and the requestor is that message's
 author; the app sets both.
 
+## Page codes
+
+The team names pages by code ("kde pdp", "TDK-BTS", "KDE-TDK-TRMV-PDP"). **PAGE CODES**
+lists what each one means. When the thread uses one, write the code and its page URL(s) in
+the description (and in testTargeting for a test, as the code). Never spell a code out
+into a product name it doesn't list: say "KDE PDP (/products/kids-enrichment-vitamin)",
+not a guessed "Kids Daily Essentials". A code that isn't listed goes in openQuestions.
+
 ## Name
 
 - A/B test idea: `<Area> Test: <what changes>` ("PDP Test: Show Price per Gummy Under the Buy Box").
