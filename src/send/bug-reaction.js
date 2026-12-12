@@ -14,6 +14,8 @@
 //      who posted the message (only if they are a member of the list, never guessed), and
 //      the bug tag is added when the space has one. Every other field only if the thread
 //      supports it, checked against the list's live fields.
+//      The same person's messages next to it (each within 2 minutes of the last, not in
+//      another bug ticket) join it as part of the report; see sameAuthorChain.
 //   3. Replies at the end of the thread (thread_ts = its root) as the bot, saying it is
 //      Claude, with the ticket link. Recorded on the ticket's record so a retry never posts
 //      twice.
@@ -25,7 +27,9 @@
 
 import { slackGet } from "../collectors/standup.js";
 import { postMessage } from "./slack.js";
-import { ticketFromThread, bugKey } from "./clickup-ticket.js";
+import { ticketFromThread, bugClaimKey } from "./clickup-ticket.js";
+
+export { bugClaimKey };
 
 export const BUG_REACTION = "bug";
 
@@ -46,8 +50,6 @@ export function bugReactionTarget(event, config) {
   return { channel: item.channel, ts: item.ts };
 }
 
-/** The claim that stops a Slack retry or a second 🐛 from making a second ticket. */
-export const bugClaimKey = (channel, ts) => bugKey(channel, ts).replace("from-slack-bug/", "from-slack-bug/claimed-");
 
 /** What the thread is told. Alex's words. */
 export function bugReplyText({ url, name }) {

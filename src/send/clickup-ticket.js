@@ -113,6 +113,59 @@ export const threadKey = (channel, ts) => crypto.createHash("sha256").update(`${
 
 /** Where the ticket made from a 🐛 on one message is recorded: once per message. */
 export const bugKey = (channel, messageTs) => `clickup/from-slack-bug/${threadKey(channel, messageTs)}.json`;
+/** The claim that stops a Slack retry or a second 🐛 from making a second ticket. */
+export const bugClaimKey = (channel, ts) => `clickup/from-slack-bug/claimed-${threadKey(channel, ts)}.json`;
+
+export const CHAIN_GAP_SECONDS = 120;
+export const CHAIN_MAX_EACH_WAY = 10;
+
+/**
+ * Alex, 2026-12-11: a bug is often posted as a few messages in a row. The messages next to
+ * the 🐛 one, by the same person, each within 2 minutes of the one before it in the chain,
+ * and not already part of another bug ticket. Walks out both ways and stops at the first
+ * break (someone else, a bot, a longer gap, a taken message). `list` is one place (a
+ * thread's replies, or the channel's top-level messages), any order. Returns the chained
+ * messages, oldest first, without the 🐛 one.
+ */
+export function sameAuthorChain(list, focusTs, { taken = new Set(), gapSeconds = CHAIN_GAP_SECONDS, maxEachWay = CHAIN_MAX_EACH_WAY } = {}) {
+  const sorted = [...list].filter((m) => m?.ts).sort((a, b) => Number(a.ts) - Number(b.ts));
+  const i = sorted.findIndex((m) => m.ts === focusTs);
+  if (i < 0) return [];
+  const author = sorted[i].user;
+  if (!author || sorted[i].bot_id) return [];
+  const fits = (m, prev) => m.user === author && !m.bot_id && !m.subtype?.startsWith?.("channel_") && !taken.has(m.ts) && Math.abs(Number(m.ts) - Number(prev.ts)) <= gapSeconds;
+  const before = [];
+  for (let j = i - 1, prev = sorted[i]; j >= 0 && before.length < maxEachWay && fits(sorted[j], prev); prev = sorted[j], j--) before.unshift(sorted[j]);
+  const after = [];
+  for (let j = i + 1, prev = sorted[i]; j < sorted.length && after.length < maxEachWay && fits(sorted[j], prev); prev = sorted[j], j++) after.push(sorted[j]);
+  return [...before, ...after];
+}
+
+/** Of these messages, the ones already in a bug ticket (made or being made). */
+async function takenByBugs(store, channel, tsList) {
+  const taken = new Set();
+  await Promise.all(
+    tsList.map(async (ts) => {
+      const hit = (await store.backend.get(bugKey(channel, ts)).catch(() => null)) ?? (await store.backend.get(bugClaimKey(channel, ts)).catch(() => null));
+      if (hit) taken.add(ts);
+    }),
+  );
+  return taken;
+}
+
+/** The channel's top-level messages around one, for the chain (top-level 🐛 only). */
+async function channelAround({ channel, ts, tokens, config, logger, fetchImpl }) {
+  const span = CHAIN_GAP_SECONDS * (CHAIN_MAX_EACH_WAY + 1);
+  for (const token of tokens.filter(Boolean)) {
+    try {
+      const body = await slackGet("conversations.history", { channel, oldest: (Number(ts) - span).toFixed(6), latest: (Number(ts) + span).toFixed(6), inclusive: "true", limit: "100" }, { token, config, logger, fetchImpl });
+      return (body.messages ?? []).filter((m) => !m.thread_ts || m.thread_ts === m.ts);
+    } catch (err) {
+      logger?.warn?.("ticket.channel_read_failed", { err: err.slackError ?? err.message });
+    }
+  }
+  return [];
+}
 
 // ─── Slack ──────────────────────────────────────────────────────────────────────────
 
@@ -384,9 +437,21 @@ export async function ticketFromThread({ channel, ts, link, bug = null, config, 
   const rootTs = reacted?.thread_ts ?? (bug ? bug.messageTs : ts);
   if (bug && rootTs !== ts) ({ messages, token: slackToken } = await readThread({ channel, ts: rootTs, tokens, config, logger, fetchImpl }));
   if (!messages.length) throw new TicketError("That thread came back empty.");
+
+  // The same person's messages right next to the 🐛 one belong to the same report.
+  let chain = [];
+  if (bug) {
+    const inThread = rootTs !== bug.messageTs;
+    const place = inThread ? messages : await channelAround({ channel, ts: bug.messageTs, tokens, config, logger, fetchImpl });
+    const near = place.filter((m) => m.ts !== bug.messageTs && m.user === reacted.user && Math.abs(Number(m.ts) - Number(bug.messageTs)) <= CHAIN_GAP_SECONDS * (CHAIN_MAX_EACH_WAY + 1));
+    const taken = await takenByBugs(store, channel, near.map((m) => m.ts));
+    chain = sameAuthorChain(place.some((m) => m.ts === bug.messageTs) ? place : [...place, reacted], bug.messageTs, { taken });
+    if (!inThread) messages = [...messages, ...chain.filter((c) => !messages.some((m) => m.ts === c.ts))].sort((a, b) => Number(a.ts) - Number(b.ts));
+  }
   const names = await namesFor(messages, { token: slackToken, config, logger, fetchImpl });
   const lines = threadLines(messages, names, { timeZone: tz });
   const focus = bug ? lines[messages.findIndex((m) => m.ts === bug.messageTs)] ?? null : null;
+  const chained = chain.map((c) => lines[messages.findIndex((m) => m.ts === c.ts)]).filter(Boolean);
   const [files, ctx] = await Promise.all([downloadFiles(messages, { token: slackToken, logger, fetchImpl }), listContext({ listId, config, token: clickupToken, logger, fetchImpl })]);
 
   const threadText = lines.map((l) => l.text).join("\n");
@@ -417,6 +482,7 @@ export async function ticketFromThread({ channel, ts, link, bug = null, config, 
               ...(focus
                 ? [
                     "",
+                    ...(chained.length ? [`Messages ${chained.map((l) => `[${l.n}]`).join(", ")} are ${focus.who}'s too, posted within 2 minutes of each other around [${focus.n}]: treat them as part of the same report.`] : []),
                     `A 🐛 reaction marked message [${focus.n}] (by ${focus.who}) as a bug report. The ticket is for that bug: what is broken, where, on which device or browser, and the steps to see it, from message [${focus.n}] and the replies that follow it. typeOfRequest is Bug, tactic is Bug, requestor is ${focus.who}; rock is Business as usual unless the thread ties it to a rock. List every missing detail needed to recreate it (page or URL, device, browser, steps, expected vs actual) in openQuestions.`,
                   ]
                 : []),
@@ -502,6 +568,8 @@ export async function ticketFromThread({ channel, ts, link, bug = null, config, 
   const at = new Date().toISOString();
   const record = { at, name: checked.name, url: task.url, taskId: task.id, threadTs: rootTs };
   await store.backend.set(key, record).catch(() => {});
+  // The chained messages are in this ticket now: a 🐛 on one of them later makes no second one.
+  for (const c of chain) await store.backend.set(bugKey(channel, c.ts), { ...record, chainedTo: bug.messageTs, repliedAt: at }).catch(() => {});
   await store.backend
     .set(`clickup/writes/${at}-ticket.json`, { at, actor: bug ? "slack-bug-reaction" : "slack-shortcut", action: "create task", listId, taskId: task.id, url: task.url, filled, tags: checked.tags, priority: checked.priority, dropped: checked.dropped, files: files.map((f) => ({ name: f.name, copied: Boolean(f.uploaded), skipped: f.skipped })) })
     .catch((err) => logger?.warn?.("ticket.audit_failed", { err }));
@@ -518,5 +586,5 @@ export async function ticketFromThread({ channel, ts, link, bug = null, config, 
     empty.length ? `*Left empty (the thread didn't say):* ${empty.join(", ")}` : null,
     checked.dropped.length ? `*Dropped, not on the list:* ${checked.dropped.join("; ")}` : null,
   ].filter(Boolean).join("\n");
-  return { text, task: record, key, filled, dropped: checked.dropped };
+  return { text, task: record, key, filled, dropped: checked.dropped, chained: chain.length };
 }

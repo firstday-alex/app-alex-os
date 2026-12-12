@@ -27,7 +27,7 @@ The thread then says which message was marked as a bug report. The ticket is tha
 the whole thread: name it for what is broken and where ("[Bug] Cart drawer does not open on
 iOS Safari"). In the description, say what happens, what should happen, where (page, URL,
 product), on which device and browser, and the steps to see it, from that message and the
-replies after it. Every one of those the thread does not give goes in `openQuestions`, so
+replies after it, and from any messages the thread says are the same person's, posted right around it (people often send a bug as a few messages in a row). Every one of those the thread does not give goes in `openQuestions`, so
 the team knows what to ask. Type of Request is Bug and the requestor is that message's
 author; the app sets both.
 

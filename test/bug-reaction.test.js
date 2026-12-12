@@ -128,3 +128,80 @@ test("a failure goes to Alex alone, as the bot", async () => {
   assert.equal(posts[0].channel, "UALEX");
   assert.match(posts[0].text, /did not become a ticket: CLICKUP_TOKEN is not set\..*\n.*add it again to retry/);
 });
+
+test("the chain: the same person's messages next to the 🐛 one, each within 2 minutes of the last, stopping at the first break", async () => {
+  const { sameAuthorChain } = await import("../src/send/clickup-ticket.js");
+  const m = (ts, user = "U1", extra = {}) => ({ ts: `${ts}.000100`, user, ...extra });
+  const list = [
+    m(1000), // 3+ minutes before the next: not in
+    m(1300),
+    m(1400),
+    m(1500), // 🐛
+    m(1590),
+    m(1700),
+    m(1720, "U2"), // someone else breaks it
+    m(1730),
+  ];
+  assert.deepEqual(sameAuthorChain(list, "1500.000100").map((x) => x.ts), ["1300.000100", "1400.000100", "1590.000100", "1700.000100"]);
+  assert.deepEqual(sameAuthorChain(list, "1500.000100", { taken: new Set(["1400.000100"]) }).map((x) => x.ts), ["1590.000100", "1700.000100"], "a message in another bug ticket breaks the chain");
+  assert.deepEqual(sameAuthorChain([...list.slice(0, 3), m(1450, "U1", { bot_id: "B1" }), list[3]], "1500.000100"), [], "a bot message breaks it");
+  assert.deepEqual(sameAuthorChain(list, "9999.000100"), []);
+  const long = Array.from({ length: 15 }, (_, i) => m(2000 + i * 60));
+  assert.equal(sameAuthorChain(long, long[7].ts).length, 14);
+  assert.equal(sameAuthorChain(long, long[14].ts).length, 10, "at most 10 each way");
+});
+
+test("end to end: a 🐛 on a top-level message pulls in the same person's messages around it, but not one already in another bug ticket, and marks them taken", async () => {
+  const { bugKey } = await import("../src/send/clickup-ticket.js");
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const F = "1700001000.000100";
+  const channel = [
+    { ts: "1700000800.000100", user: "U2", text: "Old bug already filed" },
+    { ts: "1700000900.000100", user: "U2", text: "Also the header is broken" }, // taken
+    { ts: "1700000960.000100", user: "U2", text: "Checkout button does nothing" },
+    { ts: F, user: "U2", text: "On iPhone 15, Safari" },
+    { ts: "1700001050.000100", user: "U2", text: "Here is a screenshot", files: [{ name: "shot.png", mimetype: "image/png", size: 3, url_private_download: "https://files.slack.com/shot.png" }] },
+    { ts: "1700001090.000100", user: "U3", text: "unrelated" },
+  ];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    if (u.includes("chat.getPermalink")) return json({ ok: true, permalink: "https://x.slack.com/archives/CWEB/p1700001000000100" });
+    if (u.includes("conversations.history")) return json({ ok: true, messages: [...channel].reverse() });
+    if (u.includes("conversations.replies")) return json({ ok: true, messages: [channel[3]] });
+    if (u.includes("users.info")) return json({ ok: true, user: { real_name: "Sam Lee" } });
+    if (u.startsWith("https://files.slack.com")) return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "image/png" } });
+    if (u.endsWith("/list/L1")) return json({ id: "L1", name: "Site Backlog", space: { id: "S1" }, statuses: [{ status: "backlog" }] });
+    if (u.endsWith("/list/L1/field")) return json({ fields: FIELDS });
+    if (u.endsWith("/list/L1/member")) return json({ members: [{ id: 21, username: "Sam Lee" }] });
+    if (u.endsWith("/space/S1/tag")) return json({ tags: [{ name: "bug" }] });
+    if (u.endsWith("/list/L1/task")) return json({ id: "T7", url: "https://app.clickup.com/t/T7" });
+    if (u.includes("/attachment")) return json({ url: "https://cu/shot.png" });
+    return json({});
+  };
+  let prompt = "";
+  const askImpl = async ({ messages }) => {
+    prompt = messages[0].content.map((b) => b.text ?? "").join("\n");
+    return { refused: false, parsed: { name: "[Bug] Checkout button does nothing on iPhone", description: "## Request\nFix it.", openQuestions: [], fields: { typeOfRequest: null, taskCategory: null, rock: null, tactic: null, experimentType: null, experimentHypothesis: null, testingRequirements: null, deploymentNotes: null, testTargeting: null, designReferenceUrl: null, requestor: null, collaborators: [], priority: null, tags: [], dueDate: null } } };
+  };
+  const store = memStore();
+  store.mem.set(bugKey(CH, "1700000900.000100"), { url: "https://app.clickup.com/t/OLD", name: "Header", at: "2026-12-10T00:00:00Z" });
+  const posts = [];
+  const env = { CLICKUP_TOKEN: "pk", SLACK_USER_TOKEN: "xoxp-1", SLACK_BOT_TOKEN: "xoxb-1" };
+  const out = await bugFromReaction({ channel: CH, ts: F, config, env, store, fetchImpl, askImpl, post: async (p) => posts.push(p), now: new Date("2026-12-11T15:00:00Z") });
+
+  assert.equal(out.status, "made");
+  assert.match(prompt, /Checkout button does nothing/);
+  assert.match(prompt, /Here is a screenshot/);
+  assert.doesNotMatch(prompt, /header is broken/, "already in another bug ticket");
+  assert.doesNotMatch(prompt, /unrelated/);
+  assert.match(prompt, /Messages \[\d\], \[\d\] are Sam Lee's too/);
+  assert.match(out.summary, /1 of 1 attached/, "the chained message's file comes too");
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].threadTs, F);
+
+  // A 🐛 later on a chained message: no second ticket, no second reply.
+  const later = await bugFromReaction({ channel: CH, ts: "1700000960.000100", config, env, store, fetchImpl, askImpl, post: async (p) => posts.push(p) });
+  assert.equal(later.status, "already");
+  assert.equal(later.url, "https://app.clickup.com/t/T7");
+  assert.equal(posts.length, 1);
+});
