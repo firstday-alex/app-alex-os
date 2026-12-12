@@ -97,7 +97,10 @@ test("end to end: a 🐛 on a reply reads the whole thread, files a Bug for its 
   const store = memStore();
   const env = { CLICKUP_TOKEN: "pk", SLACK_USER_TOKEN: "xoxp-1", SLACK_BOT_TOKEN: "xoxb-1" };
 
-  const out = await bugFromReaction({ channel: CH, ts: REPLY, config, env, store, fetchImpl, askImpl, post, now: new Date("2026-12-11T15:00:00Z") });
+  const reacts = [];
+  const call = async (method, body) => reacts.push([method, body]);
+  const out = await bugFromReaction({ channel: CH, ts: REPLY, config, env, store, fetchImpl, askImpl, post, call, now: new Date("2026-12-11T15:00:00Z") });
+  assert.deepEqual(reacts, [["reactions.add", { channel: CH, timestamp: REPLY, name: "white_check_mark" }]], "✅ on the 🐛 message");
   assert.equal(out.status, "made");
   assert.match(prompt, /A 🐛 reaction marked message \[2\] \(by Sam Lee\)/);
   assert.match(prompt, /Same on Safari 17/, "the follow-up replies are in");
@@ -115,7 +118,8 @@ test("end to end: a 🐛 on a reply reads the whole thread, files a Bug for its 
   assert.match(posts[0].text, /<https:\/\/app\.clickup\.com\/t\/T9\|/);
   assert.ok(!JSON.stringify([...store.mem.values()]).match(/U[123]\b/), "no Slack user id is stored");
 
-  const again = await bugFromReaction({ channel: CH, ts: REPLY, config, env, store, fetchImpl, askImpl, post });
+  const again = await bugFromReaction({ channel: CH, ts: REPLY, config, env, store, fetchImpl, askImpl, post, call });
+  assert.equal(reacts.length, 1, "no second round of ✅");
   assert.equal(again.status, "already");
   assert.equal(posts.length, 1, "never a second ticket or reply for the same message");
   assert.equal(calls.filter((c) => c.endsWith("/list/L1/task")).length, 1);
@@ -187,7 +191,18 @@ test("end to end: a 🐛 on a top-level message pulls in the same person's messa
   store.mem.set(bugKey(CH, "1700000900.000100"), { url: "https://app.clickup.com/t/OLD", name: "Header", at: "2026-12-10T00:00:00Z" });
   const posts = [];
   const env = { CLICKUP_TOKEN: "pk", SLACK_USER_TOKEN: "xoxp-1", SLACK_BOT_TOKEN: "xoxb-1" };
-  const out = await bugFromReaction({ channel: CH, ts: F, config, env, store, fetchImpl, askImpl, post: async (p) => posts.push(p), now: new Date("2026-12-11T15:00:00Z") });
+  const marked = [];
+  const call = async (method, body) => {
+    marked.push(body.timestamp);
+    if (body.timestamp === F) {
+      const e = new Error("already");
+      e.slackError = "already_reacted";
+      throw e;
+    }
+  };
+  const out = await bugFromReaction({ channel: CH, ts: F, config, env, store, fetchImpl, askImpl, post: async (p) => posts.push(p), call, now: new Date("2026-12-11T15:00:00Z") });
+  assert.deepEqual(marked.sort(), ["1700000960.000100", F, "1700001050.000100"].sort(), "✅ on the 🐛 message and each chained one, not the one in another ticket");
+  assert.equal(out.marked, 3, "already marked counts as marked");
 
   assert.equal(out.status, "made");
   assert.match(prompt, /Checkout button does nothing/);
@@ -200,7 +215,7 @@ test("end to end: a 🐛 on a top-level message pulls in the same person's messa
   assert.equal(posts[0].threadTs, F);
 
   // A 🐛 later on a chained message: no second ticket, no second reply.
-  const later = await bugFromReaction({ channel: CH, ts: "1700000960.000100", config, env, store, fetchImpl, askImpl, post: async (p) => posts.push(p) });
+  const later = await bugFromReaction({ channel: CH, ts: "1700000960.000100", config, env, store, fetchImpl, askImpl, post: async (p) => posts.push(p), call });
   assert.equal(later.status, "already");
   assert.equal(later.url, "https://app.clickup.com/t/T7");
   assert.equal(posts.length, 1);

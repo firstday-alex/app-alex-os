@@ -19,6 +19,8 @@
 //   3. Replies at the end of the thread (thread_ts = its root) as the bot, saying it is
 //      Claude, with the ticket link. Recorded on the ticket's record so a retry never posts
 //      twice.
+//      Then a ✅ on the 🐛 message and every chained one (Alex, 2026-12-11), so the team
+//      can see which messages are already in a ticket and need no 🐛 of their own.
 //   4. On failure, Alex gets a DM from the bot with why; nothing is posted in the channel, and
 //      the mark is cleared so taking the 🐛 off and adding it again tries again.
 //
@@ -26,12 +28,31 @@
 // Nobody is @mentioned, and no Slack id is stored.
 
 import { slackGet } from "../collectors/standup.js";
-import { postMessage } from "./slack.js";
+import { postMessage, slackCall } from "./slack.js";
 import { ticketFromThread, bugClaimKey } from "./clickup-ticket.js";
 
 export { bugClaimKey };
 
 export const BUG_REACTION = "bug";
+export const COVERED_REACTION = "white_check_mark";
+
+/**
+ * ✅ on each message in the ticket. Needs the bot scope reactions:write. A message already
+ * marked, or one Slack refuses, is skipped: the ticket and the reply stand either way.
+ */
+export async function markCovered({ channel, tsList, token, config, logger, fetchImpl, call = slackCall }) {
+  let marked = 0;
+  for (const ts of [...new Set(tsList)]) {
+    try {
+      await call("reactions.add", { channel, timestamp: ts, name: COVERED_REACTION }, { token, logger, fetchImpl, config: { system: { http: { ...(config?.system?.http ?? {}), maxAttempts: 1 } } } });
+      marked++;
+    } catch (err) {
+      if (err.slackError === "already_reacted") marked++;
+      else logger?.warn?.("bug.mark_failed", { err: err.slackError ?? err.message });
+    }
+  }
+  return marked;
+}
 
 /** The settings, or null when the feature is off. */
 export function bugSettings(config) {
@@ -76,7 +97,7 @@ async function permalink({ channel, ts, env, config, logger, fetchImpl }) {
  * Makes the ticket (once per message) and replies in the thread (once per ticket).
  * @returns {{ status: "made" | "already", url, replied }}
  */
-export async function bugFromReaction({ channel, ts, config, env = process.env, store, logger, fetchImpl, askImpl, now, post = postMessage }) {
+export async function bugFromReaction({ channel, ts, config, env = process.env, store, logger, fetchImpl, askImpl, now, post = postMessage, call = slackCall }) {
   const s = bugSettings(config) ?? { channelName: "Slack" };
   const link = await permalink({ channel, ts, env, config, logger, fetchImpl });
   const out = await ticketFromThread({
@@ -98,8 +119,9 @@ export async function bugFromReaction({ channel, ts, config, env = process.env, 
   if (!env.SLACK_BOT_TOKEN) throw new Error(`made ${record.url} but SLACK_BOT_TOKEN is not set, so nothing was posted in the thread`);
   await post({ channel, threadTs: record.threadTs ?? ts, text: bugReplyText(record), token: env.SLACK_BOT_TOKEN, logger, fetchImpl, config });
   await store.backend.set(out.key, { ...record, repliedAt: new Date().toISOString() }).catch((err) => logger?.warn?.("bug.reply_record_failed", { err }));
-  logger?.info?.("bug.ticket_replied", { existing: Boolean(out.existing) });
-  return { status: out.existing ? "already" : "made", url: record.url, replied: true, summary: out.text };
+  const marked = await markCovered({ channel, tsList: record.covered ?? [ts], token: env.SLACK_BOT_TOKEN, config, logger, fetchImpl, call });
+  logger?.info?.("bug.ticket_replied", { existing: Boolean(out.existing), marked });
+  return { status: out.existing ? "already" : "made", url: record.url, replied: true, marked, summary: out.text };
 }
 
 /** Tells Alex, and only Alex, when a 🐛 did not become a ticket. */

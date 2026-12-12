@@ -566,7 +566,7 @@ export async function ticketFromThread({ channel, ts, link, bug = null, config, 
   }
 
   const at = new Date().toISOString();
-  const record = { at, name: checked.name, url: task.url, taskId: task.id, threadTs: rootTs };
+  const record = { at, name: checked.name, url: task.url, taskId: task.id, threadTs: rootTs, ...(bug ? { covered: [bug.messageTs, ...chain.map((c) => c.ts)] } : {}) };
   await store.backend.set(key, record).catch(() => {});
   // The chained messages are in this ticket now: a 🐛 on one of them later makes no second one.
   for (const c of chain) await store.backend.set(bugKey(channel, c.ts), { ...record, chainedTo: bug.messageTs, repliedAt: at }).catch(() => {});
