@@ -42,7 +42,7 @@ test("the reply carries the link and Alex's words", () => {
   const t = bugReplyText({ url: "https://app.clickup.com/t/T9", name: "[Bug] Cart" });
   assert.match(t, /<https:\/\/app\.clickup\.com\/t\/T9\|\[Bug\] Cart>/);
   assert.match(t, /\*What's next\*\n• Please add any additional details to help the team recreate the issue you found\.\n• Issues will be fixed in priority order using impact and level of effort to inform when\.\n• Feel free to fill more details in the ticket if helpful\./);
-  assert.match(t, /:bulb: \*Pro tip:\* open the ticket and click \*Watch\*/);
+  assert.match(t, /:bulb: \*Pro tip:\* open the ticket and click the bell :bell: at the top of the Comments panel/);
   assert.match(t, /Thanks!$/);
 });
 

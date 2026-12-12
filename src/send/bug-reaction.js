@@ -94,7 +94,7 @@ export function bugReplyText({ url, name }) {
     "• Issues will be fixed in priority order using impact and level of effort to inform when.",
     "• Feel free to fill more details in the ticket if helpful.",
     "",
-    ":bulb: *Pro tip:* open the ticket and click *Watch* (the eye icon, top right) in ClickUp to get an update on every status change and comment until it's done.",
+    ":bulb: *Pro tip:* open the ticket and click the bell :bell: at the top of the Comments panel (right side) to follow it, and you'll get an update on every status change and comment until it's done.",
     "",
     "Thanks!",
   ].join("\n");
