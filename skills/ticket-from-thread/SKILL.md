@@ -3,7 +3,7 @@ name: ticket-from-thread
 description: Turns a Slack thread (every message and every image in it) into one ClickUp ticket for the Site Backlog, with a clear name, a description the team can work from, and every field the thread supports filled. Built only from the thread.
 runs_as: agentic
 implemented_by: src/send/clickup-ticket.js
-invoked_by: Alex using the "Create ClickUp ticket" message shortcut in Slack.
+invoked_by: Alex using the "Create ClickUp ticket" message shortcut in Slack, or anyone adding a 🐛 reaction to a message in #web-issues-and-requests.
 ---
 
 # ClickUp ticket from a Slack thread
@@ -20,6 +20,16 @@ Return the ticket's `name`, its `description` (markdown), `openQuestions`, and `
 to `null` (or `[]`) and say what is missing in `openQuestions`. Use option names exactly as
 listed. A person, tag or option not on the list is dropped by the app, so don't guess one.
 Numbers, dates, prices, page names and links must appear in the thread or its images.
+
+## When a 🐛 marked a message
+
+The thread then says which message was marked as a bug report. The ticket is that bug, not
+the whole thread: name it for what is broken and where ("[Bug] Cart drawer does not open on
+iOS Safari"). In the description, say what happens, what should happen, where (page, URL,
+product), on which device and browser, and the steps to see it, from that message and the
+replies after it. Every one of those the thread does not give goes in `openQuestions`, so
+the team knows what to ask. Type of Request is Bug and the requestor is that message's
+author; the app sets both.
 
 ## Name
 

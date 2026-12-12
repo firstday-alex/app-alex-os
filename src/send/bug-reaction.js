@@ -1,0 +1,116 @@
+// 🐛 on a message in #web-issues-and-requests makes a Bug ticket in Site Backlog and says so
+// in the thread. Alex, 2026-12-11: "when someone reacts to a message / thread with 🐛 in
+// #web-issues-and-requests (once per message) ... create a bug in our backlog with those
+// relevant fields and the requestor of the original sent message ... once it's created reply
+// to the latest message on that thread with the ticket link."
+//
+// In order:
+//   1. slack-events sees reaction_added with :bug: on a message in the configured channel
+//      (clickup.bugFromReaction), from anyone. It marks the message as taken, so a Slack
+//      retry or a second 🐛 does nothing, and hands off to slack-ticket-background.
+//   2. ticketFromThread (src/send/clickup-ticket.js) in bug mode: reads the whole thread the
+//      message is in, files too; Claude drafts it with that message as the bug report and the
+//      replies after it as the details. Type of Request is Bug, the Requestor is the person
+//      who posted the message (only if they are a member of the list, never guessed), and
+//      the bug tag is added when the space has one. Every other field only if the thread
+//      supports it, checked against the list's live fields.
+//   3. Replies at the end of the thread (thread_ts = its root) as the bot, saying it is
+//      Claude, with the ticket link. Recorded on the ticket's record so a retry never posts
+//      twice.
+//   4. On failure, Alex gets a DM from the bot with why; nothing is posted in the channel, and
+//      the mark is cleared so taking the 🐛 off and adding it again tries again.
+//
+// Alex asked for this reply in the channel; it is the one place the bot answers the team.
+// Nobody is @mentioned, and no Slack id is stored.
+
+import { slackGet } from "../collectors/standup.js";
+import { postMessage } from "./slack.js";
+import { ticketFromThread, bugKey } from "./clickup-ticket.js";
+
+export const BUG_REACTION = "bug";
+
+/** The settings, or null when the feature is off. */
+export function bugSettings(config) {
+  const s = config.clickup?.bugFromReaction;
+  if (!s?.channelId || s.enabled === false) return null;
+  return { channelId: s.channelId, channelName: s.channelName ?? "the channel", reaction: s.reaction ?? BUG_REACTION };
+}
+
+/** The message a reaction_added event should turn into a bug, or null. */
+export function bugReactionTarget(event, config) {
+  const s = bugSettings(config);
+  if (!s || event?.type !== "reaction_added") return null;
+  if (event.reaction !== s.reaction) return null;
+  const item = event.item ?? {};
+  if (item.type !== "message" || item.channel !== s.channelId || !item.ts) return null;
+  return { channel: item.channel, ts: item.ts };
+}
+
+/** The claim that stops a Slack retry or a second 🐛 from making a second ticket. */
+export const bugClaimKey = (channel, ts) => bugKey(channel, ts).replace("from-slack-bug/", "from-slack-bug/claimed-");
+
+/** What the thread is told. Alex's words. */
+export function bugReplyText({ url, name }) {
+  return [
+    `I made a ticket for this bug: <${url}|${name}>`,
+    "",
+    "Please add any additional details to help the team recreate the issue you found. Issues will be fixed in priority order using impact and level of effort to inform when. Feel free to fill more details in the ticket if helpful. Thanks!",
+  ].join("\n");
+}
+
+async function permalink({ channel, ts, env, config, logger, fetchImpl }) {
+  for (const token of [env.SLACK_BOT_TOKEN, env.SLACK_USER_TOKEN].filter(Boolean)) {
+    try {
+      const body = await slackGet("chat.getPermalink", { channel, message_ts: ts }, { token, config, logger, fetchImpl });
+      if (body.permalink) return body.permalink;
+    } catch {
+      // the ticket still links nothing rather than a made-up link
+    }
+  }
+  return null;
+}
+
+/**
+ * Makes the ticket (once per message) and replies in the thread (once per ticket).
+ * @returns {{ status: "made" | "already", url, replied }}
+ */
+export async function bugFromReaction({ channel, ts, config, env = process.env, store, logger, fetchImpl, askImpl, now, post = postMessage }) {
+  const s = bugSettings(config) ?? { channelName: "Slack" };
+  const link = await permalink({ channel, ts, env, config, logger, fetchImpl });
+  const out = await ticketFromThread({
+    channel,
+    ts,
+    link,
+    bug: { messageTs: ts, origin: `after a 🐛 reaction in ${s.channelName}` },
+    config,
+    env,
+    store,
+    logger,
+    fetchImpl,
+    ...(askImpl ? { askImpl } : {}),
+    ...(now ? { now } : {}),
+  });
+  const record = out.existing ?? out.task;
+  if (record.repliedAt) return { status: "already", url: record.url, replied: false };
+
+  if (!env.SLACK_BOT_TOKEN) throw new Error(`made ${record.url} but SLACK_BOT_TOKEN is not set, so nothing was posted in the thread`);
+  await post({ channel, threadTs: record.threadTs ?? ts, text: bugReplyText(record), token: env.SLACK_BOT_TOKEN, logger, fetchImpl, config });
+  await store.backend.set(out.key, { ...record, repliedAt: new Date().toISOString() }).catch((err) => logger?.warn?.("bug.reply_record_failed", { err }));
+  logger?.info?.("bug.ticket_replied", { existing: Boolean(out.existing) });
+  return { status: out.existing ? "already" : "made", url: record.url, replied: true, summary: out.text };
+}
+
+/** Tells Alex, and only Alex, when a 🐛 did not become a ticket. */
+export async function tellAlexBugFailed({ err, config, env = process.env, logger, fetchImpl, post = postMessage }) {
+  const alex = config.people?.alex?.slackUserId;
+  if (!alex || !env.SLACK_BOT_TOKEN) return;
+  const s = bugSettings(config) ?? { channelName: "Slack" };
+  await post({
+    channel: alex,
+    text: `A 🐛 in ${s.channelName} did not become a ticket: ${err.message}\nNothing was posted in the thread. Take the 🐛 off the message and add it again to retry.`,
+    token: env.SLACK_BOT_TOKEN,
+    logger,
+    fetchImpl,
+    config,
+  }).catch((e) => logger?.warn?.("bug.tell_alex_failed", { err: e }));
+}

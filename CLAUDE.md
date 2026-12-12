@@ -24,6 +24,6 @@ Daily management readout and dashboard: ECOM ROCK/TACTIC priorities, ClickUp spr
 
 - Say ECOM ROCK / ECOM TACTIC (code keys are still `bigSwing` / `leadershipPriority`).
 - Every flag must be actionable: name the thing, show the numbers, carry the fix. Remove noise.
-- Communicate only with Alex; never message team members or store their contact details.
+- Communicate only with Alex; never message team members or store their contact details. One exception Alex asked for (2026-12-11): the 🐛 bug-reaction reply in the #web-issues-and-requests thread (`src/send/bug-reaction.js`), as the bot, saying it is Claude, no @mentions.
 - Never edit or delete data on business platforms (Shopify, Klaviyo, BigQuery, etc.) beyond what the org rules allow. ClickUp writes go only through the narrow, audited endpoints (e.g. `/backlog-fix`).
 - No guessing: unknown codes, products or ids are left out and called out, not invented.

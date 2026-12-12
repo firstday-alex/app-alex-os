@@ -1,4 +1,6 @@
 // Slack's Events endpoint. Replies to a readout land here and drive the Learning Skill.
+// A 🐛 reaction in #web-issues-and-requests lands here too and becomes a Bug ticket
+// (src/send/bug-reaction.js), whoever adds it.
 //
 // Only Alex's replies are acted on. Anyone else's reply in the thread is read and ignored,
 // because the learning loop is Alex's feedback loop. Bot messages are never acted on,
@@ -8,6 +10,35 @@ import { loadConfig } from "../../src/config.js";
 import { createLogger } from "../../src/lib/logger.js";
 import { Store } from "../../src/lib/storage.js";
 import { verifySlackSignature } from "../../src/send/slack.js";
+import { bugReactionTarget, bugClaimKey } from "../../src/send/bug-reaction.js";
+
+/** A 🐛 on a message: claim it once, hand it to the background job. Exported for tests. */
+export async function handleBugReaction({ event, config, store, logger, env = process.env, fetchImpl = globalThis.fetch }) {
+  const target = bugReactionTarget(event, config);
+  if (!target) return "ignored";
+  const claim = bugClaimKey(target.channel, target.ts);
+  if (await store.backend.get(claim)) {
+    logger?.info?.("bug.already_claimed", {});
+    return "duplicate";
+  }
+  await store.backend.set(claim, { at: new Date().toISOString() });
+  const base = env.URL ?? env.DEPLOY_PRIME_URL ?? "http://localhost:8888";
+  try {
+    const res = await fetchImpl(`${base}/.netlify/functions/slack-ticket-background`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-mos-internal": env.DASHBOARD_COOKIE_SECRET ?? "" },
+      body: JSON.stringify({ kind: "bug", channel: target.channel, ts: target.ts }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    logger?.info?.("bug.handed_off", { status: res.status });
+    return "handed_off";
+  } catch (err) {
+    logger?.error?.("bug.handoff_failed", { err });
+    await store.backend.del?.(claim).catch(() => {});
+    return "failed";
+  }
+}
 
 export default async (req) => {
   const config = loadConfig();
@@ -41,6 +72,12 @@ export default async (req) => {
   }
 
   const event = body.event ?? {};
+
+  if (event.type === "reaction_added") {
+    const store = await Store.open({ config, logger });
+    await handleBugReaction({ event, config, store, logger });
+    return new Response("", { status: 200 });
+  }
 
   if (event.bot_id || event.subtype === "bot_message") return new Response("", { status: 200 });
   if (event.type !== "message" || !event.thread_ts) return new Response("", { status: 200 });

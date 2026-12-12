@@ -1,4 +1,5 @@
-// Makes the ClickUp ticket for the "Create ClickUp ticket" message shortcut and tells Alex.
+// Makes the ClickUp ticket for the "Create ClickUp ticket" message shortcut and tells Alex,
+// and (kind "bug") the Bug ticket for a 🐛 reaction, replying in that thread.
 // A background function, because reading the thread, copying its files and the Claude call
 // take longer than the three seconds Slack allows. See src/send/clickup-ticket.js.
 //
@@ -11,6 +12,7 @@ import { Store } from "../../src/lib/storage.js";
 import { isInternalCall } from "../../src/lib/dashboard-auth.js";
 import { IDENTITY_LINE } from "../../src/send/slack.js";
 import { ticketFromThread } from "../../src/send/clickup-ticket.js";
+import { bugFromReaction, tellAlexBugFailed, bugClaimKey } from "../../src/send/bug-reaction.js";
 
 async function tell(responseUrl, text, logger) {
   if (!responseUrl) return;
@@ -29,8 +31,22 @@ export default async (req) => {
     logger.warn("ticket.unauthorized_invoke", {});
     return new Response("forbidden", { status: 403 });
   }
-  const { channel, ts, link, responseUrl } = await req.json().catch(() => ({}));
+  const { kind, channel, ts, link, responseUrl } = await req.json().catch(() => ({}));
   if (!channel || !ts) return new Response("thread required", { status: 400 });
+
+  // A 🐛 in #web-issues-and-requests (src/send/bug-reaction.js): the reply goes in the thread.
+  if (kind === "bug") {
+    const store = await Store.open({ config, logger });
+    try {
+      const out = await bugFromReaction({ channel, ts, config, store, logger });
+      logger.info("bug.done", { status: out.status, replied: out.replied });
+    } catch (err) {
+      logger.error("bug.failed", { err });
+      await store.backend.del?.(bugClaimKey(channel, ts)).catch(() => {});
+      await tellAlexBugFailed({ err, config, logger });
+    }
+    return new Response("accepted", { status: 202 });
+  }
 
   try {
     const store = await Store.open({ config, logger });

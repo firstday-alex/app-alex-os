@@ -111,6 +111,9 @@ export async function handOffTicket(body, { logger, env = process.env, fetchImpl
 /** A stable, id-free key for a thread, so the same one twice finds the ticket already made. */
 export const threadKey = (channel, ts) => crypto.createHash("sha256").update(`${channel}:${ts}`).digest("hex").slice(0, 16);
 
+/** Where the ticket made from a 🐛 on one message is recorded: once per message. */
+export const bugKey = (channel, messageTs) => `clickup/from-slack-bug/${threadKey(channel, messageTs)}.json`;
+
 // ─── Slack ──────────────────────────────────────────────────────────────────────────
 
 /**
@@ -328,8 +331,8 @@ export function checkDraft(draft, ctx, { threadText, today }) {
 }
 
 /** The attribution line, the draft, the open questions and where it came from. */
-export function descriptionOf(draft, { people, date, link, files }) {
-  const lines = [`_Created by Claude from a Slack thread${people.length ? ` with ${people.join(", ")}` : ""} (${date}), at Alex's request._`, ""];
+export function descriptionOf(draft, { people, date, link, files, origin = null }) {
+  const lines = [`_Created by Claude from a Slack thread${people.length ? ` with ${people.join(", ")}` : ""} (${date}), ${origin ?? "at Alex's request"}._`, ""];
   lines.push(String(draft?.description ?? "").trim());
   const open = (draft?.openQuestions ?? []).map((q) => String(q).trim()).filter(Boolean);
   if (open.length && !/##\s*open questions/i.test(draft?.description ?? "")) lines.push("", "## Open questions before starting", ...open.map((q) => `- ${q}`));
@@ -357,23 +360,33 @@ async function uploadFile({ config, token, taskId, file, fetchImpl = globalThis.
 // ─── The whole thing ───────────────────────────────────────────────────────────────
 
 /**
+ * @param bug  set by the 🐛 reaction (src/send/bug-reaction.js): { messageTs, origin }. Then
+ *             `ts` may be a reply; the ticket is about that one message (once per message,
+ *             not per thread), Type of Request is Bug and the Requestor is its author.
  * @returns {{ text: string }} what to tell Alex.
  */
-export async function ticketFromThread({ channel, ts, link, config, env = process.env, store, logger, fetchImpl, now = new Date(), askImpl = ask }) {
+export async function ticketFromThread({ channel, ts, link, bug = null, config, env = process.env, store, logger, fetchImpl, now = new Date(), askImpl = ask }) {
   const clickupToken = env.CLICKUP_TOKEN;
   if (!clickupToken) throw new TicketError("CLICKUP_TOKEN is not set.");
   const listId = String(config.clickup?.ticketFromSlack?.listId ?? config.clickup?.backlogListId ?? "");
   if (!listId) throw new TicketError("No list to put it in: set clickup.backlogListId in config/clickup.json.");
 
-  const key = `clickup/from-slack/${threadKey(channel, ts)}.json`;
+  const key = bug ? bugKey(channel, bug.messageTs) : `clickup/from-slack/${threadKey(channel, ts)}.json`;
   const earlier = await store.backend.get(key).catch(() => null);
-  if (earlier?.url) return { text: `This thread is already a ticket: <${earlier.url}|${earlier.name}> (made ${earlier.at.slice(0, 10)}). Add anything new there as a comment.`, existing: earlier };
+  if (earlier?.url) return { text: `This ${bug ? "message" : "thread"} is already a ticket: <${earlier.url}|${earlier.name}> (made ${earlier.at.slice(0, 10)}). Add anything new there as a comment.`, existing: earlier, key };
 
   const tz = config.system.timezone;
-  const { messages, token: slackToken } = await readThread({ channel, ts, tokens: [env.SLACK_USER_TOKEN?.startsWith("xoxp-") ? env.SLACK_USER_TOKEN : null, env.SLACK_BOT_TOKEN], config, logger, fetchImpl });
+  const tokens = [env.SLACK_USER_TOKEN?.startsWith("xoxp-") ? env.SLACK_USER_TOKEN : null, env.SLACK_BOT_TOKEN];
+  let { messages, token: slackToken } = await readThread({ channel, ts, tokens, config, logger, fetchImpl });
+  // A reaction can be on a reply: read the whole thread it sits in.
+  const reacted = bug ? messages.find((m) => m.ts === bug.messageTs) : null;
+  if (bug && !reacted) throw new TicketError("Slack did not return the message the 🐛 is on.");
+  const rootTs = reacted?.thread_ts ?? (bug ? bug.messageTs : ts);
+  if (bug && rootTs !== ts) ({ messages, token: slackToken } = await readThread({ channel, ts: rootTs, tokens, config, logger, fetchImpl }));
   if (!messages.length) throw new TicketError("That thread came back empty.");
   const names = await namesFor(messages, { token: slackToken, config, logger, fetchImpl });
   const lines = threadLines(messages, names, { timeZone: tz });
+  const focus = bug ? lines[messages.findIndex((m) => m.ts === bug.messageTs)] ?? null : null;
   const [files, ctx] = await Promise.all([downloadFiles(messages, { token: slackToken, logger, fetchImpl }), listContext({ listId, config, token: clickupToken, logger, fetchImpl })]);
 
   const threadText = lines.map((l) => l.text).join("\n");
@@ -401,6 +414,12 @@ export async function ticketFromThread({ channel, ts, link, config, env = proces
             type: "text",
             text: [
               `Today is ${today}. The ticket goes in ClickUp list "${ctx.list.name}".`,
+              ...(focus
+                ? [
+                    "",
+                    `A 🐛 reaction marked message [${focus.n}] (by ${focus.who}) as a bug report. The ticket is for that bug: what is broken, where, on which device or browser, and the steps to see it, from message [${focus.n}] and the replies that follow it. typeOfRequest is Bug, tactic is Bug, requestor is ${focus.who}; rock is Business as usual unless the thread ties it to a rock. List every missing detail needed to recreate it (page or URL, device, browser, steps, expected vs actual) in openQuestions.`,
+                  ]
+                : []),
               "",
               "THE THREAD (oldest first):",
               ...lines.map((l) => `[${l.n}] ${l.who} (${l.at}): ${l.text || "(no text)"}${l.files.length ? `\n    files: ${l.files.join(", ")}` : ""}`),
@@ -421,10 +440,27 @@ export async function ticketFromThread({ channel, ts, link, config, env = proces
   });
   if (result.refused || !result.parsed) throw new TicketError(result.refused ? "Claude declined to draft this one." : "Claude's draft came back unreadable. Try again.");
   const draft = result.parsed;
+  if (bug) {
+    // Code's, not the model's: a 🐛 is a Bug, asked for by the person who posted it.
+    // ECOM TACTIC has a Bug option (read live 2026-12-11); the rock stays the model's call when
+    // the thread ties it to one, else Business as usual. Development unless it said otherwise.
+    const f0 = draft.fields ?? {};
+    const optionNamed = (label, name) => optionOf(fieldByName(ctx.fields, label), name)?.name ?? null;
+    draft.fields = {
+      ...f0,
+      typeOfRequest: "Bug",
+      tactic: optionNamed(DROPDOWNS.tactic, "Bug") ?? f0.tactic ?? null,
+      rock: f0.rock ?? optionNamed(DROPDOWNS.rock, "Business as usual"),
+      taskCategory: f0.taskCategory ?? optionNamed(DROPDOWNS.taskCategory, "Development"),
+      requestor: focus?.who !== "Someone" ? focus?.who ?? null : null,
+    };
+    if (ctx.tags.some((t) => norm(t) === "bug")) draft.fields.tags = [...new Set([...(draft.fields.tags ?? []), "bug"])];
+  }
   const checked = checkDraft(draft, ctx, { threadText, today });
 
   const people = [...new Set(lines.map((l) => l.who).filter((w) => w !== "Someone"))];
   const date = lines[0]?.at?.replace(/,.*$/, "") ?? today;
+  const origin = bug?.origin ?? null;
   const post = cu(config, clickupToken, logger, fetchImpl);
   const status = ctx.list.statuses.find((s) => norm(s) === "backlog") ?? ctx.list.statuses[0];
   const task = await post(`/list/${listId}/task`, {
@@ -432,7 +468,7 @@ export async function ticketFromThread({ channel, ts, link, config, env = proces
     label: "clickup.task.create_from_slack",
     body: {
       name: checked.name,
-      markdown_content: descriptionOf(draft, { people, date, link, files: [] }),
+      markdown_content: descriptionOf(draft, { people, date, link, files: [], origin }),
       ...(status ? { status } : {}),
       ...(checked.priority ? { priority: checked.priority } : {}),
       ...(checked.tags.length ? { tags: checked.tags } : {}),
@@ -460,14 +496,14 @@ export async function ticketFromThread({ channel, ts, link, config, env = proces
     }
   }
   if (files.length) {
-    await post(`/task/${task.id}`, { method: "PUT", label: "clickup.task.add_files_to_description", body: { markdown_content: descriptionOf(draft, { people, date, link, files }) } }).catch((err) => logger?.warn?.("ticket.description_update_failed", { err: err.message }));
+    await post(`/task/${task.id}`, { method: "PUT", label: "clickup.task.add_files_to_description", body: { markdown_content: descriptionOf(draft, { people, date, link, files, origin }) } }).catch((err) => logger?.warn?.("ticket.description_update_failed", { err: err.message }));
   }
 
   const at = new Date().toISOString();
-  const record = { at, name: checked.name, url: task.url, taskId: task.id };
+  const record = { at, name: checked.name, url: task.url, taskId: task.id, threadTs: rootTs };
   await store.backend.set(key, record).catch(() => {});
   await store.backend
-    .set(`clickup/writes/${at}-ticket.json`, { at, actor: "slack-shortcut", action: "create task", listId, taskId: task.id, url: task.url, filled, tags: checked.tags, priority: checked.priority, dropped: checked.dropped, files: files.map((f) => ({ name: f.name, copied: Boolean(f.uploaded), skipped: f.skipped })) })
+    .set(`clickup/writes/${at}-ticket.json`, { at, actor: bug ? "slack-bug-reaction" : "slack-shortcut", action: "create task", listId, taskId: task.id, url: task.url, filled, tags: checked.tags, priority: checked.priority, dropped: checked.dropped, files: files.map((f) => ({ name: f.name, copied: Boolean(f.uploaded), skipped: f.skipped })) })
     .catch((err) => logger?.warn?.("ticket.audit_failed", { err }));
   logger?.info?.("ticket.created_from_slack", { fields: filled.length, files: files.filter((f) => f.uploaded).length, dropped: checked.dropped.length });
 
@@ -482,5 +518,5 @@ export async function ticketFromThread({ channel, ts, link, config, env = proces
     empty.length ? `*Left empty (the thread didn't say):* ${empty.join(", ")}` : null,
     checked.dropped.length ? `*Dropped, not on the list:* ${checked.dropped.join("; ")}` : null,
   ].filter(Boolean).join("\n");
-  return { text, task: record, filled, dropped: checked.dropped };
+  return { text, task: record, key, filled, dropped: checked.dropped };
 }
