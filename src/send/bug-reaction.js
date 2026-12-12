@@ -42,16 +42,20 @@ export const COVERED_REACTION = "white_check_mark";
  */
 export async function markCovered({ channel, tsList, token, config, logger, fetchImpl, call = slackCall }) {
   let marked = 0;
+  const failed = [];
   for (const ts of [...new Set(tsList)]) {
     try {
       await call("reactions.add", { channel, timestamp: ts, name: COVERED_REACTION }, { token, logger, fetchImpl, config: { system: { http: { ...(config?.system?.http ?? {}), maxAttempts: 1 } } } });
       marked++;
     } catch (err) {
       if (err.slackError === "already_reacted") marked++;
-      else logger?.warn?.("bug.mark_failed", { err: err.slackError ?? err.message });
+      else {
+        failed.push(err.slackError ?? err.message);
+        logger?.warn?.("bug.mark_failed", { err: err.slackError ?? err.message });
+      }
     }
   }
-  return marked;
+  return { marked, failed };
 }
 
 /** The settings, or null when the feature is off. */
@@ -119,9 +123,21 @@ export async function bugFromReaction({ channel, ts, config, env = process.env, 
   if (!env.SLACK_BOT_TOKEN) throw new Error(`made ${record.url} but SLACK_BOT_TOKEN is not set, so nothing was posted in the thread`);
   await post({ channel, threadTs: record.threadTs ?? ts, text: bugReplyText(record), token: env.SLACK_BOT_TOKEN, logger, fetchImpl, config });
   await store.backend.set(out.key, { ...record, repliedAt: new Date().toISOString() }).catch((err) => logger?.warn?.("bug.reply_record_failed", { err }));
-  const marked = await markCovered({ channel, tsList: record.covered ?? [ts], token: env.SLACK_BOT_TOKEN, config, logger, fetchImpl, call });
+  const { marked, failed } = await markCovered({ channel, tsList: record.covered ?? [ts], token: env.SLACK_BOT_TOKEN, config, logger, fetchImpl, call });
+  if (failed.length) {
+    const why = [...new Set(failed)].join(", ");
+    const fix = failed.includes("missing_scope") ? " The bot token needs the reactions:write scope: api.slack.com → the app → OAuth & Permissions → Bot Token Scopes, add it, then Reinstall to Workspace." : "";
+    await tellAlex({ text: `Made <${record.url}|${record.name}> and replied in the thread, but could not add ✅ to ${failed.length} of ${marked + failed.length} message${marked + failed.length === 1 ? "" : "s"} in ${s.channelName} (${why}).${fix}`, config, env, logger, fetchImpl, post });
+  }
   logger?.info?.("bug.ticket_replied", { existing: Boolean(out.existing), marked });
   return { status: out.existing ? "already" : "made", url: record.url, replied: true, marked, summary: out.text };
+}
+
+/** A DM from the bot to Alex, and only Alex. */
+async function tellAlex({ text, config, env, logger, fetchImpl, post }) {
+  const alex = config.people?.alex?.slackUserId;
+  if (!alex || !env.SLACK_BOT_TOKEN) return;
+  await post({ channel: alex, text, token: env.SLACK_BOT_TOKEN, logger, fetchImpl, config }).catch((e) => logger?.warn?.("bug.tell_alex_failed", { err: e }));
 }
 
 /** Tells Alex, and only Alex, when a 🐛 did not become a ticket. */

@@ -220,3 +220,26 @@ test("end to end: a 🐛 on a top-level message pulls in the same person's messa
   assert.equal(later.url, "https://app.clickup.com/t/T7");
   assert.equal(posts.length, 1);
 });
+
+test("a ✅ Slack refuses is told to Alex with the fix, and the ticket and reply stand", async () => {
+  const { markCovered } = await import("../src/send/bug-reaction.js");
+  const scopeErr = async () => {
+    const e = new Error("missing_scope");
+    e.slackError = "missing_scope";
+    throw e;
+  };
+  assert.deepEqual(await markCovered({ channel: CH, tsList: ["1.0", "2.0", "1.0"], token: "x", config, call: scopeErr }), { marked: 0, failed: ["missing_scope", "missing_scope"] });
+
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const store = memStore();
+  const { bugKey } = await import("../src/send/clickup-ticket.js");
+  // A ticket made earlier whose reply never went out: this run replies and marks.
+  store.mem.set(bugKey(CH, "5.0"), { at: "2026-12-11T00:00:00Z", name: "[Bug] X", url: "https://app.clickup.com/t/T5", threadTs: "5.0", covered: ["5.0", "6.0"] });
+  const posts = [];
+  const out = await bugFromReaction({ channel: CH, ts: "5.0", config, env: { SLACK_BOT_TOKEN: "xoxb-1", CLICKUP_TOKEN: "pk" }, store, fetchImpl: async () => json({ ok: true }), post: async (p) => posts.push(p), call: scopeErr });
+  assert.equal(out.replied, true);
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0].channel, CH);
+  assert.equal(posts[1].channel, "UALEX", "only Alex hears about it");
+  assert.match(posts[1].text, /could not add ✅ to 2 of 2 messages.*missing_scope.*reactions:write/);
+});
