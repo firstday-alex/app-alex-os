@@ -171,9 +171,10 @@ manifest and rejects it if they do not answer. Do step 3 before this one.
    Without it every button click and every reply is rejected, by design.
 5. Invite the bot to the readout channel (`/invite @Ecom OS`) and put that channel's
    id in Netlify as `SLACK_READOUT_CHANNEL`.
-6. Put Alex's Slack member id in `config/people.json` → `alex.slackUserId`. **Until that is
-   set, any human reply in the thread drives the learning skill**, and the system logs a
-   warning saying so on every event.
+6. Put Alex's Slack member id in `config/people.json` → `alex.slackUserId`. The Learning
+   Skill only accepts his replies to an official readout whose sent receipt matches the
+   parent message in `SLACK_READOUT_CHANNEL`. With either setting missing it stays silent.
+   Ordinary comments do not get a reply. Bug reactions and message shortcuts are separate.
 
 ### What each scope is for
 
