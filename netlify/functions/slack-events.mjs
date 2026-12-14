@@ -1,6 +1,6 @@
 // Slack's Events endpoint. Replies to a readout land here and drive the Learning Skill.
-// A 🐛 reaction in #web-issues-and-requests lands here too and becomes a Bug ticket
-// (src/send/bug-reaction.js), whoever adds it.
+// A 🐛 reaction in #web-issues-and-requests lands here too and becomes a Bug ticket, and a 🆕
+// a New Feature Request (src/send/bug-reaction.js), whoever adds it.
 //
 // Learning is limited to the owner’s replies to this bot’s own official readout.
 // Other conversations are not feedback, even if Slack delivers their events.
@@ -12,7 +12,7 @@ import { dateKey } from "../../src/lib/time.js";
 import { verifySlackSignature } from "../../src/send/slack.js";
 import { bugReactionTarget, bugClaimKey } from "../../src/send/bug-reaction.js";
 
-/** A 🐛 on a message: claim it once, hand it to the background job. Exported for tests. */
+/** A 🐛 or 🆕 on a message: claim it once, hand it to the background job. Exported for tests. */
 export async function handleBugReaction({ event, config, store, logger, env = process.env, fetchImpl = globalThis.fetch }) {
   const target = bugReactionTarget(event, config);
   if (!target) return "ignored";
@@ -27,7 +27,7 @@ export async function handleBugReaction({ event, config, store, logger, env = pr
     const res = await fetchImpl(`${base}/.netlify/functions/slack-ticket-background`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-mos-internal": env.DASHBOARD_COOKIE_SECRET ?? "" },
-      body: JSON.stringify({ kind: "bug", channel: target.channel, ts: target.ts }),
+      body: JSON.stringify({ kind: target.kind, channel: target.channel, ts: target.ts }),
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

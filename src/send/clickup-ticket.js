@@ -440,9 +440,10 @@ async function uploadFile({ config, token, taskId, file, fetchImpl = globalThis.
 // ─── The whole thing ───────────────────────────────────────────────────────────────
 
 /**
- * @param bug  set by the 🐛 reaction (src/send/bug-reaction.js): { messageTs, origin, onStart }. Then
- *             `ts` may be a reply; the ticket is about that one message (once per message,
- *             not per thread), Type of Request is Bug and the Requestor is its author.
+ * @param bug  set by the 🐛 or 🆕 reaction (src/send/bug-reaction.js): { messageTs, kind, origin, onStart }.
+ *             Then `ts` may be a reply; the ticket is about that one message (once per message,
+ *             not per thread), Type of Request is Bug (kind "bug") or New Feature Request
+ *             (kind "feature") and the Requestor is its author.
  * @returns {{ text: string }} what to tell Alex.
  */
 export async function ticketFromThread({ channel, ts, link, bug = null, config, env = process.env, store, logger, fetchImpl, now = new Date(), askImpl = ask }) {
@@ -460,7 +461,9 @@ export async function ticketFromThread({ channel, ts, link, bug = null, config, 
   let { messages, token: slackToken } = await readThread({ channel, ts, tokens, config, logger, fetchImpl });
   // A reaction can be on a reply: read the whole thread it sits in.
   const reacted = bug ? messages.find((m) => m.ts === bug.messageTs) : null;
-  if (bug && !reacted) throw new TicketError("Slack did not return the message the 🐛 is on.");
+  const feature = bug?.kind === "feature";
+  const emoji = feature ? "🆕" : "🐛";
+  if (bug && !reacted) throw new TicketError(`Slack did not return the message the ${emoji} is on.`);
   const rootTs = reacted?.thread_ts ?? (bug ? bug.messageTs : ts);
   if (bug && rootTs !== ts) ({ messages, token: slackToken } = await readThread({ channel, ts: rootTs, tokens, config, logger, fetchImpl }));
   if (!messages.length) throw new TicketError("That thread came back empty.");
@@ -512,7 +515,9 @@ export async function ticketFromThread({ channel, ts, link, bug = null, config, 
                 ? [
                     "",
                     ...(chained.length ? [`Messages ${chained.map((l) => `[${l.n}]`).join(", ")} are ${focus.who}'s too, posted within 2 minutes of each other around [${focus.n}]: treat them as part of the same report.`] : []),
-                    `A 🐛 reaction marked message [${focus.n}] (by ${focus.who}) as a bug report. The ticket is for that bug: what is broken, where, on which device or browser, and the steps to see it, from message [${focus.n}] and the replies that follow it. typeOfRequest is Bug, tactic is Bug, requestor is ${focus.who}; rock is Business as usual unless the thread ties it to a rock. List every missing detail needed to recreate it (page or URL, device, browser, steps, expected vs actual) in openQuestions.`,
+                    feature
+                      ? `A 🆕 reaction marked message [${focus.n}] (by ${focus.who}) as a new feature request. The ticket is for that feature, not a bug: what should be built or changed, where on the site, who it is for and why, from message [${focus.n}] and the replies that follow it. typeOfRequest is New Feature Request, requestor is ${focus.who}; tactic and rock only if the thread ties it to one, rock otherwise Business as usual. List every missing detail needed to build it (page or URL, what it should do, designs, the goal or how success is measured, any deadline) in openQuestions.`
+                      : `A 🐛 reaction marked message [${focus.n}] (by ${focus.who}) as a bug report. The ticket is for that bug: what is broken, where, on which device or browser, and the steps to see it, from message [${focus.n}] and the replies that follow it. typeOfRequest is Bug, tactic is Bug, requestor is ${focus.who}; rock is Business as usual unless the thread ties it to a rock. List every missing detail needed to recreate it (page or URL, device, browser, steps, expected vs actual) in openQuestions.`,
                   ]
                 : []),
               "",
@@ -542,7 +547,22 @@ export async function ticketFromThread({ channel, ts, link, bug = null, config, 
   });
   if (result.refused || !result.parsed) throw new TicketError(result.refused ? "Claude declined to draft this one." : "Claude's draft came back unreadable. Try again.");
   const draft = result.parsed;
-  if (bug) {
+  if (feature) {
+    // Code's, not the model's: a 🆕 is a New Feature Request (option read live 2026-12-14),
+    // asked for by the person who posted it. ECOM TACTIC has no feature option, so the tactic
+    // stays the model's call from the thread; never Bug.
+    const f0 = draft.fields ?? {};
+    const optionNamed = (label, name) => optionOf(fieldByName(ctx.fields, label), name)?.name ?? null;
+    draft.fields = {
+      ...f0,
+      typeOfRequest: optionNamed(DROPDOWNS.typeOfRequest, "New Feature Request") ?? f0.typeOfRequest ?? null,
+      tactic: f0.tactic && norm(f0.tactic) !== "bug" ? f0.tactic : null,
+      rock: f0.rock ?? optionNamed(DROPDOWNS.rock, "Business as usual"),
+      taskCategory: f0.taskCategory ?? optionNamed(DROPDOWNS.taskCategory, "Development"),
+      requestor: focus?.who !== "Someone" ? focus?.who ?? null : null,
+      tags: (f0.tags ?? []).filter((t) => norm(t) !== "bug"),
+    };
+  } else if (bug) {
     // Code's, not the model's: a 🐛 is a Bug, asked for by the person who posted it.
     // ECOM TACTIC has a Bug option (read live 2026-12-11); the rock stays the model's call when
     // the thread ties it to one, else Business as usual. Development unless it said otherwise.
@@ -607,7 +627,7 @@ export async function ticketFromThread({ channel, ts, link, bug = null, config, 
   // The chained messages are in this ticket now: a 🐛 on one of them later makes no second one.
   for (const c of chain) await store.backend.set(bugKey(channel, c.ts), { ...record, chainedTo: bug.messageTs, repliedAt: at }).catch(() => {});
   await store.backend
-    .set(`clickup/writes/${at}-ticket.json`, { at, actor: bug ? "slack-bug-reaction" : "slack-shortcut", action: "create task", listId, taskId: task.id, url: task.url, filled, tags: checked.tags, priority: checked.priority, dropped: checked.dropped, files: files.map((f) => ({ name: f.name, copied: Boolean(f.uploaded), skipped: f.skipped })) })
+    .set(`clickup/writes/${at}-ticket.json`, { at, actor: feature ? "slack-feature-reaction" : bug ? "slack-bug-reaction" : "slack-shortcut", action: "create task", listId, taskId: task.id, url: task.url, filled, tags: checked.tags, priority: checked.priority, dropped: checked.dropped, files: files.map((f) => ({ name: f.name, copied: Boolean(f.uploaded), skipped: f.skipped })) })
     .catch((err) => logger?.warn?.("ticket.audit_failed", { err }));
   logger?.info?.("ticket.created_from_slack", { fields: filled.length, files: files.filter((f) => f.uploaded).length, dropped: checked.dropped.length });
 

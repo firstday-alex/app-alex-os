@@ -25,6 +25,10 @@
 //   4. On failure, Alex gets a DM from the bot with why; nothing is posted in the channel, and
 //      the mark is cleared so taking the 🐛 off and adding it again tries again.
 //
+// 🆕 (:new:) works the same way and makes a New Feature Request instead (Alex, 2026-12-14:
+// "yes but as a new feature not a bug"). Same channel, same once-per-message record, same
+// chain and ✅, so a message is one ticket whichever of the two it gets first. See KINDS.
+//
 // Alex asked for this reply in the channel; it is the one place the bot answers the team.
 // Nobody is @mentioned, and no Slack id is stored.
 
@@ -35,6 +39,7 @@ import { ticketFromThread, bugClaimKey, bugKey } from "./clickup-ticket.js";
 export { bugClaimKey };
 
 export const BUG_REACTION = "bug";
+export const FEATURE_REACTION = "new";
 export const COVERED_REACTION = "white_check_mark";
 
 /**
@@ -59,21 +64,27 @@ export async function markCovered({ channel, tsList, token, config, logger, fetc
   return { marked, failed };
 }
 
-/** The settings, or null when the feature is off. */
+/** The settings, or null when the feature is off. featureReaction: null turns 🆕 off alone. */
 export function bugSettings(config) {
   const s = config.clickup?.bugFromReaction;
   if (!s?.channelId || s.enabled === false) return null;
-  return { channelId: s.channelId, channelName: s.channelName ?? "the channel", reaction: s.reaction ?? BUG_REACTION };
+  return {
+    channelId: s.channelId,
+    channelName: s.channelName ?? "the channel",
+    reaction: s.reaction ?? BUG_REACTION,
+    featureReaction: s.featureReaction === undefined ? FEATURE_REACTION : s.featureReaction,
+  };
 }
 
-/** The message a reaction_added event should turn into a bug, or null. */
+/** The message a reaction_added event should turn into a ticket, and which kind, or null. */
 export function bugReactionTarget(event, config) {
   const s = bugSettings(config);
   if (!s || event?.type !== "reaction_added") return null;
-  if (event.reaction !== s.reaction) return null;
+  const kind = event.reaction === s.reaction ? "bug" : s.featureReaction && event.reaction === s.featureReaction ? "feature" : null;
+  if (!kind) return null;
   const item = event.item ?? {};
   if (item.type !== "message" || item.channel !== s.channelId || !item.ts) return null;
-  return { channel: item.channel, ts: item.ts };
+  return { channel: item.channel, ts: item.ts, kind };
 }
 
 
@@ -83,6 +94,12 @@ export const BUG_ACK_TEXT =
 
 /** Said in the thread when the ticket could not be made after the ack. */
 export const BUG_FAILED_TEXT = "Something went wrong creating this ticket. The team has been told and will follow up.";
+
+/** Said in the thread straight away for a 🆕. */
+export const FEATURE_ACK_TEXT =
+  "🆕 Got it! Our little minions are working on creating your ticket. Any other messages you posted right around this one (within 2 minutes of each other) will be pulled into the same ticket automatically, so there's no need to 🆕 those too. I'll reply here with the link shortly.";
+
+const PRO_TIP = ":bulb: *Pro tip:* open the ticket and click the bell :bell: at the top of the Comments panel (right side) to follow it, and you'll get an update on every status change and comment until it's done.";
 
 /** What the thread is told. Alex's words. */
 export function bugReplyText({ url, name }) {
@@ -94,11 +111,33 @@ export function bugReplyText({ url, name }) {
     "• Issues will be fixed in priority order using impact and level of effort to inform when.",
     "• Feel free to fill more details in the ticket if helpful.",
     "",
-    ":bulb: *Pro tip:* open the ticket and click the bell :bell: at the top of the Comments panel (right side) to follow it, and you'll get an update on every status change and comment until it's done.",
+    PRO_TIP,
     "",
     "Thanks!",
   ].join("\n");
 }
+
+/** What the thread is told for a 🆕: the bug reply, reworded for something to build. */
+export function featureReplyText({ url, name }) {
+  return [
+    `I made a ticket for this feature request: <${url}|${name}>`,
+    "",
+    "*What's next*",
+    "• Please add any details that help the team build it: what it should do, where on the site, and why it matters.",
+    "• Requests are picked up in priority order using impact and level of effort to inform when.",
+    "• Feel free to fill more details in the ticket if helpful.",
+    "",
+    PRO_TIP,
+    "",
+    "Thanks!",
+  ].join("\n");
+}
+
+/** What differs between a 🐛 and a 🆕. Everything else is the same flow. */
+export const KINDS = {
+  bug: { emoji: "🐛", ack: BUG_ACK_TEXT, reply: bugReplyText, actor: "slack-bug-reaction" },
+  feature: { emoji: "🆕", ack: FEATURE_ACK_TEXT, reply: featureReplyText, actor: "slack-feature-reaction" },
+};
 
 async function permalink({ channel, ts, env, config, logger, fetchImpl }) {
   for (const token of [env.SLACK_BOT_TOKEN, env.SLACK_USER_TOKEN].filter(Boolean)) {
@@ -116,7 +155,8 @@ async function permalink({ channel, ts, env, config, logger, fetchImpl }) {
  * Makes the ticket (once per message) and replies in the thread (once per ticket).
  * @returns {{ status: "made" | "already", url, replied }}
  */
-export async function bugFromReaction({ channel, ts, config, env = process.env, store, logger, fetchImpl, askImpl, now, post = postMessage, call = slackCall }) {
+export async function bugFromReaction({ channel, ts, kind = "bug", config, env = process.env, store, logger, fetchImpl, askImpl, now, post = postMessage, call = slackCall }) {
+  const k = KINDS[kind] ?? KINDS.bug;
   const s = bugSettings(config) ?? { channelName: "Slack" };
   const link = await permalink({ channel, ts, env, config, logger, fetchImpl });
   // Once per message, even if the job runs again.
@@ -124,7 +164,7 @@ export async function bugFromReaction({ channel, ts, config, env = process.env, 
   let acked = null;
   const onStart = async ({ threadTs }) => {
     if (!env.SLACK_BOT_TOKEN || (await store.backend.get(ackKey).catch(() => null))) return;
-    await post({ channel, threadTs, text: BUG_ACK_TEXT, token: env.SLACK_BOT_TOKEN, logger, fetchImpl, config });
+    await post({ channel, threadTs, text: k.ack, token: env.SLACK_BOT_TOKEN, logger, fetchImpl, config });
     acked = { threadTs };
     await store.backend.set(ackKey, { at: new Date().toISOString() }).catch(() => {});
   };
@@ -134,7 +174,7 @@ export async function bugFromReaction({ channel, ts, config, env = process.env, 
       channel,
       ts,
       link,
-      bug: { messageTs: ts, origin: `after a 🐛 reaction in ${s.channelName}`, onStart },
+      bug: { messageTs: ts, kind: KINDS[kind] ? kind : "bug", origin: `after a ${k.emoji} reaction in ${s.channelName}`, onStart },
       config,
       env,
       store,
@@ -152,7 +192,7 @@ export async function bugFromReaction({ channel, ts, config, env = process.env, 
   if (record.repliedAt) return { status: "already", url: record.url, replied: false };
 
   if (!env.SLACK_BOT_TOKEN) throw new Error(`made ${record.url} but SLACK_BOT_TOKEN is not set, so nothing was posted in the thread`);
-  await post({ channel, threadTs: record.threadTs ?? ts, text: bugReplyText(record), token: env.SLACK_BOT_TOKEN, logger, fetchImpl, config });
+  await post({ channel, threadTs: record.threadTs ?? ts, text: k.reply(record), token: env.SLACK_BOT_TOKEN, logger, fetchImpl, config });
   await store.backend.set(out.key, { ...record, repliedAt: new Date().toISOString() }).catch((err) => logger?.warn?.("bug.reply_record_failed", { err }));
   const { marked, failed } = await markCovered({ channel, tsList: record.covered ?? [ts], token: env.SLACK_BOT_TOKEN, config, logger, fetchImpl, call });
   if (failed.length) {
@@ -171,14 +211,15 @@ async function tellAlex({ text, config, env, logger, fetchImpl, post }) {
   await post({ channel: alex, text, token: env.SLACK_BOT_TOKEN, logger, fetchImpl, config }).catch((e) => logger?.warn?.("bug.tell_alex_failed", { err: e }));
 }
 
-/** Tells Alex, and only Alex, when a 🐛 did not become a ticket. */
-export async function tellAlexBugFailed({ err, config, env = process.env, logger, fetchImpl, post = postMessage }) {
+/** Tells Alex, and only Alex, when a 🐛 or 🆕 did not become a ticket. */
+export async function tellAlexBugFailed({ err, kind = "bug", config, env = process.env, logger, fetchImpl, post = postMessage }) {
+  const emoji = (KINDS[kind] ?? KINDS.bug).emoji;
   const alex = config.people?.alex?.slackUserId;
   if (!alex || !env.SLACK_BOT_TOKEN) return;
   const s = bugSettings(config) ?? { channelName: "Slack" };
   await post({
     channel: alex,
-    text: `A 🐛 in ${s.channelName} did not become a ticket: ${err.message}\nNothing was posted in the thread. Take the 🐛 off the message and add it again to retry.`,
+    text: `A ${emoji} in ${s.channelName} did not become a ticket: ${err.message}\nNothing was posted in the thread. Take the ${emoji} off the message and add it again to retry.`,
     token: env.SLACK_BOT_TOKEN,
     logger,
     fetchImpl,

@@ -1,5 +1,5 @@
 // Makes the ClickUp ticket for the "Create ClickUp ticket" message shortcut and tells Alex,
-// and (kind "bug") the Bug ticket for a 🐛 reaction, replying in that thread.
+// and (kind "bug" / "feature") the ticket for a 🐛 or 🆕 reaction, replying in that thread.
 // A background function, because reading the thread, copying its files and the Claude call
 // take longer than the three seconds Slack allows. See src/send/clickup-ticket.js.
 //
@@ -34,16 +34,16 @@ export default async (req) => {
   const { kind, channel, ts, link, responseUrl } = await req.json().catch(() => ({}));
   if (!channel || !ts) return new Response("thread required", { status: 400 });
 
-  // A 🐛 in #web-issues-and-requests (src/send/bug-reaction.js): the reply goes in the thread.
-  if (kind === "bug") {
+  // A 🐛 or 🆕 in #web-issues-and-requests (src/send/bug-reaction.js): the reply goes in the thread.
+  if (kind === "bug" || kind === "feature") {
     const store = await Store.open({ config, logger });
     try {
-      const out = await bugFromReaction({ channel, ts, config, store, logger });
+      const out = await bugFromReaction({ channel, ts, kind, config, store, logger });
       logger.info("bug.done", { status: out.status, replied: out.replied });
     } catch (err) {
       logger.error("bug.failed", { err });
       await store.backend.del?.(bugClaimKey(channel, ts)).catch(() => {});
-      await tellAlexBugFailed({ err, config, logger });
+      await tellAlexBugFailed({ err, kind, config, logger });
     }
     return new Response("accepted", { status: 202 });
   }

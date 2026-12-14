@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bugReactionTarget, bugReplyText, bugFromReaction, bugClaimKey, tellAlexBugFailed } from "../src/send/bug-reaction.js";
+import { bugReactionTarget, bugReplyText, featureReplyText, bugFromReaction, bugClaimKey, tellAlexBugFailed } from "../src/send/bug-reaction.js";
 import { handleBugReaction } from "../netlify/functions/slack-events.mjs";
 
 const CH = "CWEB";
@@ -29,7 +29,7 @@ function memStore() {
 }
 
 test("only :bug: on a message in the configured channel counts", () => {
-  assert.deepEqual(bugReactionTarget(reaction(), config), { channel: CH, ts: "1700000100.0001" });
+  assert.deepEqual(bugReactionTarget(reaction(), config), { channel: CH, ts: "1700000100.0001", kind: "bug" });
   assert.equal(bugReactionTarget(reaction({ reaction: "eyes" }), config), null);
   assert.equal(bugReactionTarget(reaction({ item: { type: "message", channel: "COTHER", ts: "1.0" } }), config), null);
   assert.equal(bugReactionTarget(reaction({ item: { type: "file", channel: CH, ts: "1.0" } }), config), null);
@@ -296,4 +296,80 @@ test("the ticket writer gets the page-code table, so kde pdp is the real page, n
   assert.match(prompt, /- TRMV-PDP: https:\/\/firstday\.com\/products\/the-no-junk-toddlers-multivitamin/);
   assert.match(prompt, /KDE-TDK-TRMV-PDP is the KDE, TDK and TRMV PDPs, the three core multivitamin product pages/);
   assert.match(prompt, /never expand it into a name/);
+});
+
+test("🆕 (:new:) on a message in the channel is a feature request; it can be turned off alone", () => {
+  assert.deepEqual(bugReactionTarget(reaction({ reaction: "new" }), config), { channel: CH, ts: "1700000100.0001", kind: "feature" });
+  const off = { clickup: { bugFromReaction: { ...config.clickup.bugFromReaction, featureReaction: null } } };
+  assert.equal(bugReactionTarget(reaction({ reaction: "new" }), off), null);
+  assert.equal(bugReactionTarget(reaction(), off).kind, "bug", "🐛 still works");
+});
+
+test("a 🆕 hands off as kind feature, and the same message cannot then become a second ticket by 🐛", async () => {
+  const store = memStore();
+  const sent = [];
+  const fetchImpl = async (url, opts) => (sent.push(JSON.parse(opts.body)), new Response("", { status: 202 }));
+  const env = { URL: "https://x", DASHBOARD_COOKIE_SECRET: "s" };
+  assert.equal(await handleBugReaction({ event: reaction({ reaction: "new" }), config, store, env, fetchImpl }), "handed_off");
+  assert.equal(await handleBugReaction({ event: reaction(), config, store, env, fetchImpl }), "duplicate");
+  assert.deepEqual(sent, [{ kind: "feature", channel: CH, ts: "1700000100.0001" }]);
+});
+
+test("the feature reply carries the link and asks what to build, not how to recreate", () => {
+  const t = featureReplyText({ url: "https://app.clickup.com/t/T8", name: "[Feature] Size chart" });
+  assert.match(t, /^I made a ticket for this feature request: <https:\/\/app\.clickup\.com\/t\/T8\|\[Feature\] Size chart>/);
+  assert.match(t, /what it should do, where on the site, and why it matters/);
+  assert.doesNotMatch(t, /recreate|bug/i);
+  assert.match(t, /click the bell :bell:/);
+  assert.match(t, /Thanks!$/);
+});
+
+test("end to end: a 🆕 files a New Feature Request for the author, never Bug, and says 🆕 in the thread", async () => {
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const M = "1700003000.000100";
+  const fields = FIELDS.map((f) => (f.id === "f-type" ? { ...f, type_config: { options: [...f.type_config.options, { id: "o-feat", name: "New Feature Request" }] } } : f));
+  const calls = [];
+  const fetchImpl = async (url, opts = {}) => {
+    const u = String(url);
+    calls.push([`${opts.method ?? "GET"} ${u.replace(/\?.*/, "")}`, opts.body]);
+    if (u.includes("chat.getPermalink")) return json({ ok: true, permalink: "https://x.slack.com/archives/CWEB/p1700003000000100" });
+    if (u.includes("conversations.replies")) return json({ ok: true, messages: [{ ts: M, user: "U2", text: "Can we add a size chart to the TDK PDP?" }] });
+    if (u.includes("conversations.history")) return json({ ok: true, messages: [] });
+    if (u.includes("users.info")) return json({ ok: true, user: { real_name: "Sam Lee" } });
+    if (u.endsWith("/list/L1")) return json({ id: "L1", name: "Site Backlog", space: { id: "S1" }, statuses: [{ status: "backlog" }] });
+    if (u.endsWith("/list/L1/field")) return json({ fields });
+    if (u.endsWith("/list/L1/member")) return json({ members: [{ id: 21, username: "Sam Lee" }] });
+    if (u.endsWith("/space/S1/tag")) return json({ tags: [{ name: "bug" }, { name: "idea" }] });
+    if (u.endsWith("/list/L1/task")) return json({ id: "T8", url: "https://app.clickup.com/t/T8" });
+    return json({});
+  };
+  let prompt = "";
+  const askImpl = async ({ messages }) => {
+    prompt = messages[0].content.map((b) => b.text ?? "").join("\n");
+    // The model reaches for Bug; code overrides the type, drops the Bug tactic and the bug tag.
+    return { refused: false, parsed: { name: "[Feature] Size chart on the TDK PDP", description: "## Request\nAdd it.", openQuestions: ["Which sizes?"], fields: { typeOfRequest: "Bug", taskCategory: null, rock: null, tactic: "Bug", experimentType: null, experimentHypothesis: null, testingRequirements: null, deploymentNotes: null, testTargeting: null, designReferenceUrl: null, requestor: null, collaborators: [], priority: null, tags: ["bug", "idea"], dueDate: null } } };
+  };
+  const posts = [];
+  const store = memStore();
+  const out = await bugFromReaction({ channel: CH, ts: M, kind: "feature", config, env: { CLICKUP_TOKEN: "pk", SLACK_USER_TOKEN: "xoxp-1", SLACK_BOT_TOKEN: "xoxb-1" }, store, fetchImpl, askImpl, post: async (p) => posts.push(p), call: async () => {}, now: new Date("2026-12-14T15:00:00Z") });
+  assert.equal(out.status, "made");
+  assert.match(prompt, /A 🆕 reaction marked message \[1\] \(by Sam Lee\) as a new feature request/);
+  assert.doesNotMatch(prompt, /🐛/);
+  assert.match(out.summary, /Type of Request: New Feature Request/);
+  assert.match(out.summary, /Requestor: Sam Lee/);
+  assert.doesNotMatch(out.summary, /ECOM TACTIC: Bug/);
+  assert.match(out.summary, /Tags:\* idea$/m, "no bug tag on a feature");
+  const created = JSON.parse(calls.find(([c]) => c.endsWith("/list/L1/task"))[1]);
+  assert.match(created.markdown_content, /after a 🆕 reaction in #web-issues-and-requests/);
+  assert.equal(posts.length, 2);
+  assert.match(posts[0].text, /^🆕 Got it!.*no need to 🆕 those too/);
+  assert.match(posts[1].text, /I made a ticket for this feature request: <https:\/\/app\.clickup\.com\/t\/T8\|/);
+  const audit = [...store.mem.entries()].find(([k]) => k.startsWith("clickup/writes/"))[1];
+  assert.equal(audit.actor, "slack-feature-reaction");
+});
+
+test("a failed 🆕 is told to Alex with 🆕, not 🐛", async () => {
+  const posts = [];
+  await tellAlexBugFailed({ err: new Error("boom"), kind: "feature", config, env: { SLACK_BOT_TOKEN: "xoxb-1" }, post: async (m) => posts.push(m) });
+  assert.match(posts[0].text, /^A 🆕 in #web-issues-and-requests did not become a ticket: boom\n.*Take the 🆕 off/);
 });

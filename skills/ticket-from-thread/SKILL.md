@@ -31,6 +31,16 @@ replies after it, and from any messages the thread says are the same person's, p
 the team knows what to ask. Type of Request is Bug and the requestor is that message's
 author; the app sets both.
 
+## When a 🆕 marked a message
+
+Same as a 🐛, but the message is a new feature request, not a bug. Name it for what should be
+built or changed and where ("[Feature] Add a size chart to the TDK PDP"). In the description,
+say what it should do, where (page, URL, product), who it is for and why, from that message,
+the replies after it and the same person's messages right around it. What the thread does not
+give (what it should do exactly, designs, the goal or how success is measured, a deadline)
+goes in `openQuestions`. Type of Request is New Feature Request and the requestor is that
+message's author; the app sets both. ECOM TACTIC only when the thread ties it to one; never Bug.
+
 ## Page codes
 
 The team names pages by code ("kde pdp", "TDK-BTS", "KDE-TDK-TRMV-PDP"). **PAGE CODES**

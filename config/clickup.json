@@ -8,6 +8,8 @@
     "channelId": "C0CS19CJTNG",
     "channelName": "#web-issues-and-requests",
     "reaction": "bug",
+    "featureReaction": "new",
+    "_comment_feature": "Alex, 2026-12-14: a 🆕 (:new:) on a message in the same channel makes a New Feature Request ticket instead of a Bug, same flow (ack, chain, reply, ✅). One ticket per message whichever reaction comes first. Set featureReaction: null to turn 🆕 off alone.",
     "_comment": "Alex, 2026-12-11: a 🐛 (:bug:) on a message in #web-issues-and-requests, from anyone, makes one Bug ticket in Site Backlog per message (Requestor = the message's author) and replies in the thread with the link. Channel id read live from Slack 2026-12-11. Set enabled: false to turn it off. src/send/bug-reaction.js."
   },
   "lastSprintListId": "1700220000001224",
