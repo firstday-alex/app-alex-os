@@ -2,13 +2,13 @@
 // A 🐛 reaction in #web-issues-and-requests lands here too and becomes a Bug ticket
 // (src/send/bug-reaction.js), whoever adds it.
 //
-// Only Alex's replies are acted on. Anyone else's reply in the thread is read and ignored,
-// because the learning loop is Alex's feedback loop. Bot messages are never acted on,
-// because a bot reacting to its own posts would loop.
+// Learning is limited to the owner’s replies to this bot’s own official readout.
+// Other conversations are not feedback, even if Slack delivers their events.
 
 import { loadConfig } from "../../src/config.js";
 import { createLogger } from "../../src/lib/logger.js";
 import { Store } from "../../src/lib/storage.js";
+import { dateKey } from "../../src/lib/time.js";
 import { verifySlackSignature } from "../../src/send/slack.js";
 import { bugReactionTarget, bugClaimKey } from "../../src/send/bug-reaction.js";
 
@@ -40,7 +40,11 @@ export async function handleBugReaction({ event, config, store, logger, env = pr
   }
 }
 
-export default async (req) => {
+export async function handleSlackEvent(req, {
+  env = process.env,
+  openStore = (options) => Store.open(options),
+  fetchImpl = globalThis.fetch,
+} = {}) {
   const config = loadConfig();
   const logger = createLogger({ base: { fn: "slack-events" } });
   const rawBody = await req.text();
@@ -61,7 +65,7 @@ export default async (req) => {
   }
 
   const verified = verifySlackSignature({
-    signingSecret: process.env.SLACK_SIGNING_SECRET,
+    signingSecret: env.SLACK_SIGNING_SECRET,
     signature: req.headers.get("x-slack-signature"),
     timestamp: req.headers.get("x-slack-request-timestamp"),
     rawBody,
@@ -74,27 +78,32 @@ export default async (req) => {
   const event = body.event ?? {};
 
   if (event.type === "reaction_added") {
-    const store = await Store.open({ config, logger });
-    await handleBugReaction({ event, config, store, logger });
+    const store = await openStore({ config, logger });
+    await handleBugReaction({ event, config, store, logger, env, fetchImpl });
     return new Response("", { status: 200 });
   }
 
-  if (event.bot_id || event.subtype === "bot_message") return new Response("", { status: 200 });
-  if (event.type !== "message" || !event.thread_ts) return new Response("", { status: 200 });
-
-  const alexSlackId = config.people?.alex?.slackUserId ?? null;
-  if (alexSlackId && event.user !== alexSlackId) {
-    logger.info("learning.ignored_other_user", { user: event.user });
+  const alexSlackId = config.people?.alex?.slackUserId;
+  const readoutChannel = env.SLACK_READOUT_CHANNEL?.trim();
+  if (event.type !== "message" || event.bot_id || event.subtype ||
+      !alexSlackId || event.user !== alexSlackId ||
+      !readoutChannel || event.channel !== readoutChannel ||
+      typeof event.thread_ts !== "string" || !/^\d{1,12}\.\d+$/.test(event.thread_ts) ||
+      typeof event.text !== "string" || !event.text.trim()) {
     return new Response("", { status: 200 });
   }
-  if (!alexSlackId) {
-    logger.warn("learning.alex_slack_id_unset", {
-      note: "config.people.alex.slackUserId is not set, so any human reply in the thread drives the learning skill",
-    });
+
+  // Compare the Slack parent with the receipt from our daily Slack send, not the
+  // author of the reply alone. Use the parent's date, so feedback on an older
+  // readout can still work after a weekday rollover.
+  const store = await openStore({ config, logger });
+  const parentDate = dateKey(new Date(Number(event.thread_ts) * 1000), config.system.timezone);
+  const receipt = await store.wasSent(parentDate);
+  if (receipt?.channel !== event.channel || receipt.ts !== event.thread_ts) {
+    return new Response("", { status: 200 });
   }
 
   // Slack retries an event it believes was not acknowledged. Do the work once.
-  const store = await Store.open({ config, logger });
   const dedupeKey = `learning/seen/${event.client_msg_id ?? `${event.channel}-${event.ts}`}.json`;
   if (await store.backend.get(dedupeKey)) {
     logger.info("learning.duplicate_event", { ts: event.ts });
@@ -110,11 +119,11 @@ export default async (req) => {
     threadTs: event.thread_ts ?? null,
   };
 
-  const base = process.env.URL ?? process.env.DEPLOY_PRIME_URL ?? "http://localhost:8888";
+  const base = env.URL ?? env.DEPLOY_PRIME_URL ?? "http://localhost:8888";
   try {
-    const response = await fetch(`${base}/.netlify/functions/learning-background`, {
+    const response = await fetchImpl(`${base}/.netlify/functions/learning-background`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-mos-internal": process.env.DASHBOARD_COOKIE_SECRET ?? "" },
+      headers: { "content-type": "application/json", "x-mos-internal": env.DASHBOARD_COOKIE_SECRET ?? "" },
       body: JSON.stringify({ feedback }),
       signal: AbortSignal.timeout(5000),
     });
@@ -124,4 +133,6 @@ export default async (req) => {
   }
 
   return new Response("", { status: 200 });
-};
+}
+
+export default (req) => handleSlackEvent(req);

@@ -147,8 +147,8 @@ export async function proposeChange({ feedback, reportContext, config, env = pro
  * The full loop: read the feedback, propose the edit, open the PR, and say back in Slack
  * exactly what would change and where. Nothing is applied until Alex merges.
  */
-export async function handleFeedback({ feedback, reportContext, config, env = process.env, logger, store, fetchImpl }) {
-  const proposal = await proposeChange({ feedback, reportContext, config, env, logger });
+export async function handleFeedback({ feedback, reportContext, config, env = process.env, logger, store, fetchImpl, propose = proposeChange }) {
+  const proposal = await propose({ feedback, reportContext, config, env, logger });
 
   const reply = async (text) => {
     if (!env.SLACK_BOT_TOKEN || !feedback.channel) return;
@@ -164,11 +164,11 @@ export async function handleFeedback({ feedback, reportContext, config, env = pr
   };
 
   if (!proposal.actionable) {
-    const message = proposal.error
-      ? `I could not turn that into a change. ${proposal.error}`
-      : `Read that as a comment rather than a change request, so I have not proposed anything. ${proposal.reasoning ?? ""}`.trim();
-    await reply(message);
-    return { proposed: false, reason: message };
+    // Ordinary comments don't need a public acknowledgement. Only surface a
+    // concrete error for feedback that could not be processed.
+    const message = proposal.error ? `I could not turn that into a change. ${proposal.error}` : null;
+    if (message) await reply(message);
+    return { proposed: false, reason: message ?? proposal.reasoning ?? "Not a change request" };
   }
 
   let pr = null;
