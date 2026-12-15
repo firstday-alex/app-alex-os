@@ -385,6 +385,27 @@ export function rosterArray(body, logger) {
   return [];
 }
 
+/** A time as epoch ms, from an ISO string or a number (seconds or ms); null when unreadable. */
+const epochMs = (v) => {
+  if (v == null || v === "") return null;
+  if (typeof v === "number" || /^\d+$/.test(String(v))) {
+    const n = Number(v);
+    return n < 1e12 ? n * 1000 : n;
+  }
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? null : t;
+};
+
+/**
+ * Whether a cached experience detail predates the test's last edit, as the roster reports
+ * it. Unknown times on either side keep the cache: no signal, no refetch.
+ */
+export function detailOutdated(experiment, detail) {
+  const live = epochMs(experiment?.lastUpdateTs);
+  const cached = epochMs(detail?.lastUpdateTs);
+  return live != null && cached != null && live > cached;
+}
+
 export async function fetchRoster({ config, token, logger, fetchImpl, sleep }) {
   const maxPages = config.system.http.maxPages ?? 50;
   const all = [];
@@ -456,6 +477,13 @@ export async function collectIntelligems({ config, token, store, logger, fetchIm
       let detail = await store?.getCached(`intelligems/experience/${experienceId}`, {
         ttlSeconds: METRICS_CONFIG_TTL_SECONDS,
       });
+      // The detail is cached for a week, but a test edited since (a split test's page
+      // changed, a variant renamed) must not be read from the old copy: the roster says
+      // when the test last changed, so a copy older than that is refetched.
+      if (detail && detailOutdated(experiment, detail)) {
+        logger?.info?.("intelligems.experience_cache_outdated", { experienceId, note: "test edited since it was cached; refetching" });
+        detail = null;
+      }
       if (detail && !usable(detail)) {
         logger?.warn?.("intelligems.experience_cache_unusable", {
           experienceId,

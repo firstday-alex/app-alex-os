@@ -165,3 +165,16 @@ test("Last Sprint list: its finished tickets are merged into the sprint read, op
   assert.equal(by.a.status, "in-progress", "a ticket on both lists keeps its Current Sprint copy");
   assert.equal(by.b.bucket, "done");
 });
+
+test("Intelligems: a cached test detail older than the test's last edit is refetched", async () => {
+  // [TDK-BTS] vs. 1-step quiz funnel, 2026-12-11: cached at 14:01 UTC pointing at
+  // /pages/tdk-90-day-behind-the-science-lp, then edited at 22:51 to
+  // /pages/tdk-behind-the-science-lp. The week-long cache kept the old page, so Room to
+  // test listed the TDK page as carrying no test.
+  const { detailOutdated } = await import("../src/collectors/intelligems.js");
+  assert.equal(detailOutdated({ lastUpdateTs: "2026-12-11T22:51:51.060+00:00" }, { lastUpdateTs: 1796919506748 }), true);
+  assert.equal(detailOutdated({ lastUpdateTs: "2026-12-11T22:51:51.060+00:00" }, { lastUpdateTs: "2026-12-11T22:51:51.060+00:00" }), false);
+  assert.equal(detailOutdated({ lastUpdateTs: 1796919506 }, { lastUpdateTs: 1796919506748 }), false, "seconds and ms compare alike");
+  assert.equal(detailOutdated({}, { lastUpdateTs: 1 }), false, "no roster time keeps the cache");
+  assert.equal(detailOutdated({ lastUpdateTs: "2026-12-11T00:00:00Z" }, {}), false, "no cached time keeps the cache");
+});
