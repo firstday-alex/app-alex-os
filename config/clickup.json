@@ -12,6 +12,14 @@
     "_comment_feature": "Alex, 2026-12-14: a 🆕 (:new:) on a message in the same channel makes a New Feature Request ticket instead of a Bug, same flow (ack, chain, reply, ✅). One ticket per message whichever reaction comes first. Set featureReaction: null to turn 🆕 off alone.",
     "_comment": "Alex, 2026-12-11: a 🐛 (:bug:) on a message in #web-issues-and-requests, from anyone, makes one Bug ticket in Site Backlog per message (Requestor = the message's author) and replies in the thread with the link. Channel id read live from Slack 2026-12-11. Set enabled: false to turn it off. src/send/bug-reaction.js."
   },
+  "bugRedirect": [
+    {
+      "channelId": "C06TEAU77MF",
+      "channelName": "#mktg-web",
+      "reaction": "bug",
+      "_comment": "Alex, 2026-12-16: a 🐛 on a message in #mktg-web gets one reply per thread with the channel update pointing bugs, issues and requests to #web-issues-and-requests (targetChannelId defaults to bugFromReaction.channelId). No ticket. Channel id read live from Slack 2026-12-16. Set enabled: false to turn it off. src/send/channel-redirect.js."
+    }
+  ],
   "lastSprintListId": "1700220000001224",
   "_comment_lastSprint": "Alex, 2026-11-19: at rollover, last sprint's finished tickets move from Current Sprint to the 'Last Sprint' list (statuses: to do, complete), so Current Sprint holds only this sprint's work. The collector reads it and merges it in; status 'complete' counts as last sprint's done. Read live 2026-11-19.",
   "_comment_backlog": "'Site Backlog' sits in the same folder as Current Sprint, which answers the spec's open question: sprint tickets DO originate in a separate backlog list, so include_timl must stay true or tickets whose home list is the backlog will be invisible.",

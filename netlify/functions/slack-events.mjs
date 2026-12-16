@@ -1,6 +1,7 @@
 // Slack's Events endpoint. Replies to a readout land here and drive the Learning Skill.
 // A 🐛 reaction in #web-issues-and-requests lands here too and becomes a Bug ticket, and a 🆕
-// a New Feature Request (src/send/bug-reaction.js), whoever adds it.
+// a New Feature Request (src/send/bug-reaction.js), whoever adds it. A 🐛 in #mktg-web gets
+// the channel-update reply pointing to #web-issues-and-requests (src/send/channel-redirect.js).
 //
 // Learning is limited to the owner’s replies to this bot’s own official readout.
 // Other conversations are not feedback, even if Slack delivers their events.
@@ -11,6 +12,7 @@ import { Store } from "../../src/lib/storage.js";
 import { dateKey } from "../../src/lib/time.js";
 import { verifySlackSignature } from "../../src/send/slack.js";
 import { bugReactionTarget, bugClaimKey } from "../../src/send/bug-reaction.js";
+import { handleRedirectReaction } from "../../src/send/channel-redirect.js";
 
 /** A 🐛 or 🆕 on a message: claim it once, hand it to the background job. Exported for tests. */
 export async function handleBugReaction({ event, config, store, logger, env = process.env, fetchImpl = globalThis.fetch }) {
@@ -80,6 +82,7 @@ export async function handleSlackEvent(req, {
   if (event.type === "reaction_added") {
     const store = await openStore({ config, logger });
     await handleBugReaction({ event, config, store, logger, env, fetchImpl });
+    await handleRedirectReaction({ event, config, store, logger, env, fetchImpl });
     return new Response("", { status: 200 });
   }
 
