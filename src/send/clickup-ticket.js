@@ -18,6 +18,10 @@
 // It only ever creates a new task. It never edits or moves an existing one. The same
 // thread twice gives the link to the ticket already made, not a second ticket. Nothing
 // posts to the thread. No Slack id is stored: the dedupe key is a hash.
+// One exception, for 🐛 and 🆕 (Alex, 2026-12-15: "when a comment is on an existing thread
+// that was already created a ticket for that comment should just get logged as a comment in
+// the existing ticket"): a reaction in a thread that already has a ticket adds the message
+// to that ticket as a comment, with its files, and makes no new ticket (commentOnThreadTicket).
 
 import crypto from "node:crypto";
 import { betaJSONSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/beta/json-schema";
@@ -166,6 +170,66 @@ async function channelAround({ channel, ts, tokens, config, logger, fetchImpl })
     }
   }
   return [];
+}
+
+/**
+ * The ticket a thread already has, or null: one made by a 🐛 or 🆕 on any of its messages
+ * (or a message chained into one), or by the Create ClickUp ticket shortcut on the thread.
+ * A claim alone (a ticket still being made) does not count.
+ */
+export async function threadTicket(store, channel, rootTs, messages, exceptTs = null) {
+  const keys = [`clickup/from-slack/${threadKey(channel, rootTs)}.json`, ...messages.filter((m) => m.ts !== exceptTs).map((m) => bugKey(channel, m.ts))];
+  for (const k of keys) {
+    const hit = await store.backend.get(k).catch(() => null);
+    if (hit?.taskId && hit?.url) return { name: hit.name, url: hit.url, taskId: hit.taskId };
+  }
+  return null;
+}
+
+/** The comment for a message added to a thread's ticket: who, when, what, which files, the source. */
+export function threadCommentText(lines, { emoji, channelName, link, files }) {
+  const out = [`Added by Claude after a ${emoji} reaction in ${channelName ?? "Slack"}: more from the thread this ticket came from.`, ""];
+  for (const l of lines) {
+    out.push(`${l.who}, ${l.at}:`, l.text || "(no text)");
+    if (l.files.length) out.push(`Files: ${l.files.join(", ")}`);
+    out.push("");
+  }
+  const notCopied = files.filter((f) => !f.uploaded);
+  if (files.length) out.push(`${files.length - notCopied.length} of ${files.length} file${files.length === 1 ? "" : "s"} attached to the ticket${notCopied.length ? ` (not copied: ${notCopied.map((f) => `${f.name}, ${f.skipped ?? "upload failed"}`).join("; ")})` : ""}.`);
+  if (link) out.push(`Slack: ${link}`);
+  return out.join("\n").trim().slice(0, 60000);
+}
+
+async function commentOnThreadTicket({ prior, channel, key, bug, reacted, messages, rootTs, link, emoji, slackToken, clickupToken, config, store, logger, fetchImpl }) {
+  // The same person's messages next to it go in the same comment, as they would in a ticket.
+  const near = messages.filter((m) => m.ts !== bug.messageTs && m.user === reacted.user);
+  const taken = await takenByBugs(store, channel, near.map((m) => m.ts));
+  const chain = rootTs === bug.messageTs ? [] : sameAuthorChain(messages, bug.messageTs, { taken });
+  const mine = messages.filter((m) => m.ts === bug.messageTs || chain.some((c) => c.ts === m.ts));
+  const names = await namesFor(mine, { token: slackToken, config, logger, fetchImpl });
+  const lines = threadLines(mine, names, { timeZone: config.system.timezone });
+  const files = await downloadFiles(mine, { token: slackToken, logger, fetchImpl });
+  for (const f of files.filter((x) => x.buffer)) {
+    try {
+      f.uploaded = await uploadFile({ config, token: clickupToken, taskId: prior.taskId, file: f, fetchImpl });
+    } catch (err) {
+      f.skipped = `ClickUp refused the upload (${err.message})`;
+      logger?.warn?.("ticket.upload_failed", { err: err.message });
+    }
+  }
+  const post = cu(config, clickupToken, logger, fetchImpl);
+  const channelName = config.clickup?.bugFromReaction?.channelName ?? null;
+  await post(`/task/${prior.taskId}/comment`, { method: "POST", label: "clickup.task.comment_from_slack", body: { comment_text: threadCommentText(lines, { emoji, channelName, link, files }), notify_all: false } });
+
+  const at = new Date().toISOString();
+  const record = { at, ...prior, threadTs: rootTs, commented: true, covered: [bug.messageTs, ...chain.map((c) => c.ts)] };
+  await store.backend.set(key, record).catch(() => {});
+  for (const c of chain) await store.backend.set(bugKey(channel, c.ts), { ...record, chainedTo: bug.messageTs, repliedAt: at }).catch(() => {});
+  await store.backend
+    .set(`clickup/writes/${at}-comment.json`, { at, actor: bug.kind === "feature" ? "slack-feature-reaction" : "slack-bug-reaction", action: "comment on task", taskId: prior.taskId, url: prior.url, messages: record.covered.length, files: files.map((f) => ({ name: f.name, copied: Boolean(f.uploaded), skipped: f.skipped })) })
+    .catch((err) => logger?.warn?.("ticket.audit_failed", { err }));
+  logger?.info?.("ticket.commented_from_slack", { messages: record.covered.length, files: files.filter((f) => f.uploaded).length });
+  return { text: `Added to <${prior.url}|${prior.name}> as a comment (the thread already had this ticket).`, task: record, key, commented: true, chained: chain.length };
 }
 
 // ─── Slack ──────────────────────────────────────────────────────────────────────────
@@ -467,6 +531,11 @@ export async function ticketFromThread({ channel, ts, link, bug = null, config, 
   const rootTs = reacted?.thread_ts ?? (bug ? bug.messageTs : ts);
   if (bug && rootTs !== ts) ({ messages, token: slackToken } = await readThread({ channel, ts: rootTs, tokens, config, logger, fetchImpl }));
   if (!messages.length) throw new TicketError("That thread came back empty.");
+  // A thread that already has a ticket gets this message as a comment on it, not a second ticket.
+  if (bug) {
+    const prior = await threadTicket(store, channel, rootTs, messages, bug.messageTs);
+    if (prior) return commentOnThreadTicket({ prior, channel, key, bug, reacted, messages, rootTs, link, emoji, slackToken, clickupToken, config, store, logger, fetchImpl });
+  }
   // The 🐛 flow says "working on it" in the thread now that it knows which thread.
   if (bug?.onStart) await bug.onStart({ threadTs: rootTs }).catch((err) => logger?.warn?.("bug.ack_failed", { err: err.message }));
 

@@ -133,6 +133,11 @@ export function featureReplyText({ url, name }) {
   ].join("\n");
 }
 
+/** What the thread is told when the message went into the ticket the thread already has. */
+export function commentReplyText({ url, name }) {
+  return [`This thread already has a ticket, so I added this to it as a comment instead of making a new one: <${url}|${name}>`, "", PRO_TIP, "", "Thanks!"].join("\n");
+}
+
 /** What differs between a 🐛 and a 🆕. Everything else is the same flow. */
 export const KINDS = {
   bug: { emoji: "🐛", ack: BUG_ACK_TEXT, reply: bugReplyText, actor: "slack-bug-reaction" },
@@ -153,7 +158,8 @@ async function permalink({ channel, ts, env, config, logger, fetchImpl }) {
 
 /**
  * Makes the ticket (once per message) and replies in the thread (once per ticket).
- * @returns {{ status: "made" | "already", url, replied }}
+ * In a thread that already has a ticket, the message goes into it as a comment ("commented").
+ * @returns {{ status: "made" | "commented" | "already", url, replied }}
  */
 export async function bugFromReaction({ channel, ts, kind = "bug", config, env = process.env, store, logger, fetchImpl, askImpl, now, post = postMessage, call = slackCall }) {
   const k = KINDS[kind] ?? KINDS.bug;
@@ -192,16 +198,16 @@ export async function bugFromReaction({ channel, ts, kind = "bug", config, env =
   if (record.repliedAt) return { status: "already", url: record.url, replied: false };
 
   if (!env.SLACK_BOT_TOKEN) throw new Error(`made ${record.url} but SLACK_BOT_TOKEN is not set, so nothing was posted in the thread`);
-  await post({ channel, threadTs: record.threadTs ?? ts, text: k.reply(record), token: env.SLACK_BOT_TOKEN, logger, fetchImpl, config });
+  await post({ channel, threadTs: record.threadTs ?? ts, text: out.commented ? commentReplyText(record) : k.reply(record), token: env.SLACK_BOT_TOKEN, logger, fetchImpl, config });
   await store.backend.set(out.key, { ...record, repliedAt: new Date().toISOString() }).catch((err) => logger?.warn?.("bug.reply_record_failed", { err }));
   const { marked, failed } = await markCovered({ channel, tsList: record.covered ?? [ts], token: env.SLACK_BOT_TOKEN, config, logger, fetchImpl, call });
   if (failed.length) {
     const why = [...new Set(failed)].join(", ");
     const fix = failed.includes("missing_scope") ? " The bot token needs the reactions:write scope: api.slack.com → the app → OAuth & Permissions → Bot Token Scopes, add it, then Reinstall to Workspace." : "";
-    await tellAlex({ text: `Made <${record.url}|${record.name}> and replied in the thread, but could not add ✅ to ${failed.length} of ${marked + failed.length} message${marked + failed.length === 1 ? "" : "s"} in ${s.channelName} (${why}).${fix}`, config, env, logger, fetchImpl, post });
+    await tellAlex({ text: `${out.commented ? "Commented on" : "Made"} <${record.url}|${record.name}> and replied in the thread, but could not add ✅ to ${failed.length} of ${marked + failed.length} message${marked + failed.length === 1 ? "" : "s"} in ${s.channelName} (${why}).${fix}`, config, env, logger, fetchImpl, post });
   }
-  logger?.info?.("bug.ticket_replied", { existing: Boolean(out.existing), marked });
-  return { status: out.existing ? "already" : "made", url: record.url, replied: true, marked, summary: out.text };
+  logger?.info?.("bug.ticket_replied", { existing: Boolean(out.existing), commented: Boolean(out.commented), marked });
+  return { status: out.existing ? "already" : out.commented ? "commented" : "made", url: record.url, replied: true, marked, summary: out.text };
 }
 
 /** A DM from the bot to Alex, and only Alex. */

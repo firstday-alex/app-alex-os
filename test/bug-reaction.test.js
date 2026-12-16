@@ -373,3 +373,71 @@ test("a failed 🆕 is told to Alex with 🆕, not 🐛", async () => {
   await tellAlexBugFailed({ err: new Error("boom"), kind: "feature", config, env: { SLACK_BOT_TOKEN: "xoxb-1" }, post: async (m) => posts.push(m) });
   assert.match(posts[0].text, /^A 🆕 in #web-issues-and-requests did not become a ticket: boom\n.*Take the 🆕 off/);
 });
+
+test("a 🐛 or 🆕 in a thread that already has a ticket adds the message to it as a comment, files and all, and makes no new ticket", async () => {
+  // Alex, 2026-12-15: "when a comment is on an existing thread that was already created a
+  // ticket for that comment should just get logged as a comment in the existing ticket".
+  const { bugKey, threadTicket } = await import("../src/send/clickup-ticket.js");
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const ROOT = "1700000000.0001";
+  const FIRST = "1700000100.0001";
+  const LATER = "1700000500.0001";
+  const thread = [
+    { ts: ROOT, user: "U1", text: "Weekly site check thread" },
+    { ts: FIRST, thread_ts: ROOT, user: "U2", text: "The cart drawer does not open on iPhone" },
+    { ts: LATER, thread_ts: ROOT, user: "U3", text: "Also broken on Android", files: [{ name: "android.png", mimetype: "image/png", size: 3, url_private_download: "https://files.slack.com/android.png" }] },
+    { ts: "1700000560.0001", thread_ts: ROOT, user: "U3", text: "Chrome 120" },
+  ];
+  const calls = [];
+  const bodies = {};
+  const fetchImpl = async (url, opts = {}) => {
+    const u = String(url);
+    calls.push(`${opts.method ?? "GET"} ${u.replace(/\?.*/, "")}`);
+    if (typeof opts.body === "string") bodies[u] = JSON.parse(opts.body);
+    if (u.includes("chat.getPermalink")) return json({ ok: true, permalink: "https://x.slack.com/archives/CWEB/p1700000500000100" });
+    if (u.includes("conversations.replies")) return json({ ok: true, messages: thread });
+    if (u.includes("users.info")) return json({ ok: true, user: { real_name: "Pat Kim" } });
+    if (u.includes("files.slack.com")) return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "image/png" } });
+    if (u.endsWith("/task/T9/attachment")) return json({ url: "https://cdn.clickup/android.png" });
+    return json({});
+  };
+  const store = memStore();
+  const made = { at: "2026-12-11T15:00:00Z", name: "[Bug] Cart drawer", url: "https://app.clickup.com/t/T9", taskId: "T9", threadTs: ROOT, covered: [FIRST], repliedAt: "2026-12-11T15:01:00Z" };
+  await store.backend.set(bugKey(CH, FIRST), made);
+  // A claim alone (a ticket still being made) is not a ticket.
+  await store.backend.set(bugClaimKey(CH, ROOT), { at: "x" });
+  assert.equal(await threadTicket(memStore(), CH, ROOT, thread), null);
+
+  const posts = [];
+  const post = async (m) => posts.push(m);
+  const reacts = [];
+  const call = async (method, body) => reacts.push([method, body]);
+  const askImpl = async () => assert.fail("no ticket is drafted");
+  const env = { CLICKUP_TOKEN: "pk", SLACK_USER_TOKEN: "xoxp-1", SLACK_BOT_TOKEN: "xoxb-1" };
+  const out = await bugFromReaction({ channel: CH, ts: LATER, kind: "feature", config, env, store, fetchImpl, askImpl, post, call });
+
+  assert.equal(out.status, "commented");
+  assert.equal(out.url, "https://app.clickup.com/t/T9");
+  assert.ok(!calls.some((c) => c.endsWith("/list/L1/task")), "no new ticket");
+  assert.ok(calls.includes("POST https://api.clickup.com/api/v2/task/T9/attachment"), "the file goes on the ticket");
+  const comment = bodies["https://api.clickup.com/api/v2/task/T9/comment"];
+  assert.ok(comment, "a comment on the thread's ticket");
+  assert.match(comment.comment_text, /^Added by Claude after a 🆕 reaction in #web-issues-and-requests/);
+  assert.match(comment.comment_text, /Pat Kim, .*:\nAlso broken on Android\nFiles: android\.png/);
+  assert.match(comment.comment_text, /Chrome 120/, "the same person's next message comes with it");
+  assert.doesNotMatch(comment.comment_text, /cart drawer does not open/, "not what the ticket already has");
+  assert.match(comment.comment_text, /1 of 1 file attached to the ticket/);
+  assert.equal(comment.notify_all, false);
+
+  assert.equal(posts.length, 1, "no 'creating your ticket' ack, just the reply");
+  assert.equal(posts[0].threadTs, ROOT);
+  assert.match(posts[0].text, /already has a ticket, so I added this to it as a comment instead of making a new one: <https:\/\/app\.clickup\.com\/t\/T9\|\[Bug\] Cart drawer>/);
+  assert.deepEqual(reacts.map((r) => r[1].timestamp), [LATER, "1700000560.0001"], "✅ on the message and its chain");
+  assert.equal((await store.backend.get(bugKey(CH, LATER))).commented, true);
+  assert.ok([...store.mem.keys()].some((k) => /^clickup\/writes\/.*-comment\.json$/.test(k)), "the write is audited");
+
+  // The same reaction again (a retry) does nothing more.
+  const again = await bugFromReaction({ channel: CH, ts: LATER, kind: "feature", config, env, store, fetchImpl, askImpl, post, call });
+  assert.equal(again.status, "already");
+  assert.equal(posts.length, 1);
+});
